@@ -20,7 +20,7 @@ function PartialYearNote() {
   return <Callout kind="warn" title="Năm chưa đủ 12 tháng:">{p.map((y) => y.label).join(", ")} — tổng lượng / trị giá thấp hơn năm đủ là do thiếu tháng, không nên so sánh trực tiếp. Giá bình quân, cơ cấu phân khúc vẫn so sánh được.</Callout>;
 }
 
-/* ═════════ BƯỚC 10 — BỘ PHÂN KHÚC & TỪ KHÓA ═════════ */
+/* ═════════ BƯỚC 12 — BỘ PHÂN KHÚC & TỪ KHÓA ═════════ */
 const SEG_PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
 let _sid = 0;
 const lines = (t) => String(t || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
@@ -42,7 +42,12 @@ function CoverageBar({ pv, colors }) {
 }
 
 export function KeywordsStep() {
-  const { state, run, query, uploadTo, download, goNext, stepState, toast, saveProfileLocal } = useApp();
+  const { state, run, query, uploadTo, download, goNext, go, stepState, toast, saveProfileLocal } = useApp();
+  /** Cột LOẠI TRỪ (kiểu cũ) ⇒ từ khóa loại trừ của mọi sản phẩm mục tiêu (Q2, bước 9); chưa khai sản phẩm ⇒ bỏ. */
+  const exclToast = (sm) => {
+    if (sm?.exclusions) toast("info", `Đã thêm ${sm.exclusions} từ khóa LOẠI TRỪ vào từ khóa loại trừ của mọi sản phẩm mục tiêu (bước 9)`, "Hàng ngoài phạm vi được loại khỏi Clean theo quy tắc Q2.");
+    if (sm?.droppedExclusions) toast("warn", `Bỏ ${sm.droppedExclusions} từ khóa LOẠI TRỪ`, "Chưa khai sản phẩm mục tiêu (bước 4) nên không có sản phẩm để gắn. Khai sản phẩm trước rồi nạp lại bộ từ khóa.");
+  };
   const K = state?.refs?.keywords;
   const skipped = state?.refs?.keywordsSkipped;
   const st = stepState("keywords");
@@ -75,12 +80,12 @@ export function KeywordsStep() {
   const del = (sg) => { if (!lines(sg.inc).length || window.confirm(`Xóa phân khúc "${sg.name}"?`)) setDraft((d) => ({ ...d, segments: d.segments.filter((x) => x.id !== sg.id) })); };
   const add = () => setDraft((d) => ({ ...d, segments: [...d.segments, { id: ++_sid, name: `Phân khúc ${d.segments.length + 1}`, inc: "", exc: "" }] }));
   const addTerm = (term, target) => {
-    if (target === "__excl") setDraft((d) => ({ ...d, excl: (d.excl ? d.excl + "\n" : "") + term }));
-    else setDraft((d) => ({ ...d, segments: d.segments.map((sg) => (String(sg.id) === target ? { ...sg, inc: (sg.inc ? sg.inc + "\n" : "") + term } : sg)) }));
+    setDraft((d) => ({ ...d, segments: d.segments.map((sg) => (String(sg.id) === target ? { ...sg, inc: (sg.inc ? sg.inc + "\n" : "") + term } : sg)) }));
     setPv((p) => (p ? { ...p, suggestions: p.suggestions.filter((x) => x.term !== term) } : p));
   };
   const apply = async () => {
-    const r = await run("Áp dụng bộ phân khúc", "setKeywords", { def }, [], { success: "Đã áp dụng bộ phân khúc", successDesc: "Bước 11 trở đi sẽ tính lại khi bạn chạy." });
+    const r = await run("Áp dụng bộ phân khúc", "setKeywords", { def }, [], { success: "Đã áp dụng bộ phân khúc", successDesc: "Bước 13 trở đi sẽ tính lại khi bạn chạy." });
+    exclToast(r?.summary);
     if (r) { setBase(JSON.stringify(def)); if (r.summary?.conflicts?.length) toast("warn", `${r.summary.conflicts.length} từ khóa nằm ở nhiều phân khúc`, r.summary.conflicts.slice(0, 6).map((c) => `${c.keyword} (${c.segments})`).join(" · ")); }
   };
   const preview = async () => {
@@ -98,7 +103,7 @@ export function KeywordsStep() {
 
       {tab === "edit" && (
         <>
-          <Card title="Phân khúc & từ khóa" sub={`${def.segments.length} phân khúc · ${n(nKw)} từ khóa · ${n(def.exclusions.length)} từ khóa loại trừ. Thứ tự phân khúc dùng để phân xử khi hòa.`}
+          <Card title="Phân khúc & từ khóa" sub={`${def.segments.length} phân khúc · ${n(nKw)} từ khóa. Thứ tự phân khúc dùng để phân xử khi hòa.`}
             tools={<>
               <Btn kind="soft" size="sm" icon={Plus} onClick={add}>Thêm phân khúc</Btn>
               {dirty && <Btn kind="ghost" size="sm" icon={Undo2} onClick={() => setDraft(toDraft(JSON.parse(base)))}>Hoàn tác</Btn>}
@@ -123,12 +128,12 @@ export function KeywordsStep() {
                 </div>
               ))}
               <div className="seg-card out">
-                <div className="seg-head"><b style={{ color: "var(--bad-d)" }}>LOẠI TRỪ — ngoài phạm vi sản phẩm</b></div>
-                <div className="hint">Mô tả chứa các từ này bị gắn “Ngoài phạm vi sản phẩm” và loại khỏi chỉ số giá (ví dụ: hàng khác lẫn trong dữ liệu vận đơn).</div>
-                <textarea className="input" value={draft.excl} onChange={(e) => setDraft((d) => ({ ...d, excl: e.target.value }))} placeholder={"BENZYL\nZINC CHLORIDE"} />
+                <div className="seg-head"><b style={{ color: "var(--bad-d)" }}>Hàng ngoài phạm vi sản phẩm</b></div>
+                <div className="hint">Khai ở <b>bước 4 – Nhận diện sản phẩm</b> (từ khóa nhận diện) và <b>bước 9 – Lọc dữ liệu</b> (từ khóa loại trừ riêng của từng sản phẩm). Dòng không nhận diện được (Q0) hoặc ngoài phạm vi nghiên cứu (Q2) bị loại khỏi Clean trước khi phân loại, nên bộ phân khúc chỉ cần từ khóa cho từng phân khúc.</div>
+                <div className="row" style={{ gap: 6 }}><Btn kind="ghost" size="sm" onClick={() => go("identify")}>Mở bước 4</Btn><Btn kind="ghost" size="sm" onClick={() => go("filter")}>Mở bước 9</Btn></div>
               </div>
             </div>
-            <div className="hint mt12">Quy ước: không phân biệt hoa/thường & dấu (PHÂN BÓN = PHAN BON) · khớp theo từ nguyên vẹn (UREA không khớp THIOUREA) · <code>*</code> ở cuối = mọi từ bắt đầu bằng (PHOSPHAT* → PHOSPHATE, PHOSPHATES) · chọn “Mô tả + mã HS” ở bước 11 để dùng từ khóa mã HS dạng <code>3102*</code>.</div>
+            <div className="hint mt12">Quy ước: không phân biệt hoa/thường & dấu (PHÂN BÓN = PHAN BON) · khớp theo từ nguyên vẹn (UREA không khớp THIOUREA) · <code>*</code> ở cuối = mọi từ bắt đầu bằng (PHOSPHAT* → PHOSPHATE, PHOSPHATES) · chọn “Mô tả + mã HS” ở bước 13 để dùng từ khóa mã HS dạng <code>1111*</code>.</div>
           </Card>
           <Card title="Thử nhanh một mô tả" sub="Gõ hoặc dán một mô tả hàng hóa để xem bộ phân khúc (đang soạn) xếp nó vào đâu.">
             <input className="input" value={testText} onChange={(e) => setTestText(e.target.value)} placeholder="Dán một mô tả hàng hóa, ví dụ: … FERTILIZER GRADE, 50KG BAG" />
@@ -147,7 +152,7 @@ export function KeywordsStep() {
       )}
 
       {tab === "preview" && (
-        <Card title="Xem trước độ phủ trên dữ liệu đã tải" sub="Chạy bộ phân khúc ĐANG SOẠN trên toàn bộ mô tả — không thay đổi kết quả hiện có. Gợi ý lấy từ các mô tả chưa khớp, xếp theo trị giá."
+        <Card title="Xem trước độ phủ trên dữ liệu đã tải" sub="Chạy bộ phân khúc ĐANG SOẠN trên mô tả của dòng Clean (khi đã chạy bước 9) — không thay đổi kết quả hiện có. Gợi ý lấy từ các mô tả chưa khớp, xếp theo trị giá."
           tools={<Btn kind="primary" size="sm" color="var(--phase-D)" icon={pvBusy ? Loader2 : ScanSearch} disabled={!hasData || pvBusy || !def.segments.length} onClick={preview}>{pv ? "Xem trước lại" : "Xem trước"}</Btn>}>
           {!hasData && <Callout kind="info">Tải & xác nhận dữ liệu (bước 1–2) để xem trước độ phủ.</Callout>}
           {hasData && !pv && <Empty icon={ScanSearch} title="Bấm “Xem trước” để chạy thử">Bạn sẽ thấy tỷ lệ trị giá được phân loại, phân khúc nào chiếm bao nhiêu, và các cụm từ nên bổ sung.</Empty>}
@@ -155,7 +160,7 @@ export function KeywordsStep() {
             <>
               <div className="kpis mb12">
                 <Kpi label="Trị giá được phân loại" value={pct(pv.totals.matchedValue / (pv.totals.value || 1), 1)} color="var(--phase-D)" sub={`${n(pv.totals.matchedRows)} / ${n(pv.totals.rows)} dòng`} />
-                <Kpi label="Ngoài phạm vi" value={pct(pv.totals.outValue / (pv.totals.value || 1), 1)} color="var(--bad)" sub={`${n(pv.totals.outRows)} dòng`} />
+                {pv.totals.outRows > 0 && <Kpi label="Ngoài phạm vi" value={pct(pv.totals.outValue / (pv.totals.value || 1), 1)} color="var(--bad)" sub={`${n(pv.totals.outRows)} dòng`} />}
                 <Kpi label="Chưa phân loại" value={pct(pv.totals.unValue / (pv.totals.value || 1), 1)} color="var(--text-3)" sub={`${n(pv.totals.unRows)} dòng · ${n(pv.unmatchedDistinct)} mô tả`} />
                 <Kpi label="Hòa giữa phân khúc" value={n(pv.totals.ties)} color="var(--warn)" sub="nên rà soát" />
                 {pv.totals.noDesc > 0 && <Kpi label="Dòng không có mô tả" value={n(pv.totals.noDesc)} color="var(--text-3)" sub="cần ngành doanh nghiệp để phân loại" />}
@@ -174,7 +179,6 @@ export function KeywordsStep() {
                   <select className="select" style={{ padding: "4px 8px", width: 150 }} value="" onChange={(e) => e.target.value && addTerm(x.term, e.target.value)}>
                     <option value="">— chọn —</option>
                     {draft.segments.map((sg) => <option key={sg.id} value={String(sg.id)}>{sg.name}</option>)}
-                    <option value="__excl">LOẠI TRỪ</option>
                   </select>
                 ) },
               ]} rows={pv.suggestions} />
@@ -187,9 +191,9 @@ export function KeywordsStep() {
       )}
 
       {tab === "excel" && (
-        <Card title="Nhập / xuất bộ phân khúc bằng Excel" sub="Định dạng: STT | Phân khúc 1 | Phân khúc 2 | … (từ khóa liệt kê dưới mỗi cột). Có thể thêm cột LOẠI TRỪ.">
-          <DropZone accept={XLS} color="var(--phase-D)" icon={KeyRound} title="Kéo thả tệp bộ từ khóa (thay thế bộ hiện tại)" sub="Hỗ trợ * (tiền tố), - (loại trừ riêng), cột LOẠI TRỪ (ngoài phạm vi sản phẩm)"
-            onFiles={(f) => uploadTo("loadKeywords", f.slice(0, 1), "Đọc bộ từ khóa")} />
+        <Card title="Nhập / xuất bộ phân khúc bằng Excel" sub="Định dạng: STT | Phân khúc 1 | Phân khúc 2 | … (từ khóa liệt kê dưới mỗi cột). Cột LOẠI TRỪ của tệp kiểu cũ được tự thêm vào từ khóa loại trừ của mọi sản phẩm mục tiêu (Q2, bước 9).">
+          <DropZone accept={XLS} color="var(--phase-D)" icon={KeyRound} title="Kéo thả tệp bộ từ khóa (thay thế bộ hiện tại)" sub="Hỗ trợ * (tiền tố), - (loại trừ riêng); cột LOẠI TRỪ chuyển sang loại trừ của sản phẩm mục tiêu (bước 9)"
+            onFiles={async (f) => { const r = await uploadTo("loadKeywords", f.slice(0, 1), "Đọc bộ từ khóa"); exclToast(r?.[0]?.summary); }} />
           <div className="row mt12">
             <Btn kind="ghost" size="sm" icon={Download} onClick={() => download("Tạo mẫu", "exportTemplate", { kind: "keywords" })}>Tệp mẫu + quy ước</Btn>
             {def.segments.length > 0 && <Btn kind="ghost" size="sm" icon={FileSpreadsheet} onClick={() => download("Xuất bộ phân khúc", "exportKeywords", { def })}>Xuất bộ phân khúc đang soạn ra Excel</Btn>}
@@ -200,7 +204,7 @@ export function KeywordsStep() {
         </Card>
       )}
 
-      {skipped && <Callout kind="warn">Đang bỏ qua bộ từ khóa — phân loại chỉ dựa vào Phân khúc ngành của doanh nghiệp (bước 9).</Callout>}
+      {skipped && <Callout kind="warn">Đang bỏ qua bộ từ khóa — phân loại chỉ dựa vào Phân khúc ngành của doanh nghiệp (bước 11).</Callout>}
       <div className="action-bar">
         {(K || skipped) && !dirty && <Btn kind="primary" size="lg" color="var(--phase-D)" icon={ArrowRight} onClick={() => goNext("keywords")}>Sang bước Phân loại</Btn>}
         {!K && !skipped && st.can && <Btn kind="ghost" icon={SkipForward} onClick={() => run("Bỏ qua", "skipStep", { id: "keywords" }, [], { success: "Đã bỏ qua bộ từ khóa", successDesc: "Phân loại sẽ chỉ dựa vào ngành của doanh nghiệp." })}>Không dùng từ khóa (bỏ qua)</Btn>}
@@ -210,7 +214,7 @@ export function KeywordsStep() {
   );
 }
 
-/* ═════════ BƯỚC 11 — PHÂN LOẠI ═════════ */
+/* ═════════ BƯỚC 13 — PHÂN LOẠI ═════════ */
 export function ClassifyStep() {
   const { state, run } = useApp();
   const S = state?.settings || {};
@@ -225,12 +229,12 @@ export function ClassifyStep() {
     <>
       <StepHero id="classify" />
       <Card title="Thiết lập theo ý đồ phân khúc" sub="Các lựa chọn này được lưu trong hồ sơ sản phẩm.">
-        <Field label="Cách xác định phân khúc" hint="Chọn theo câu hỏi nghiên cứu: phân khúc theo MÔ TẢ HÀNG HÓA (cấp chất lượng, ứng dụng ghi trên tờ khai) hay theo NGÀNH CỦA doanh nghiệp MUA (cần Industry Master ở bước 9).">
+        <Field label="Cách xác định phân khúc" hint="Chọn theo câu hỏi nghiên cứu: phân khúc theo MÔ TẢ HÀNG HÓA (cấp chất lượng, ứng dụng ghi trên tờ khai) hay theo NGÀNH CỦA doanh nghiệp MUA (cần Industry Master ở bước 11).">
           <RadioCards color="var(--phase-D)" value={S.segmentBasis || "keyword_first"} onChange={(v) => run("Cập nhật", "updateSettings", { partial: { segmentBasis: v } })}
             options={Object.entries(SEGMENT_BASIS).map(([value, b]) => ({ value, label: b.label, desc: b.order, badge: value === "keyword_first" ? <Pill tone="ok">mặc định</Pill> : null }))} />
         </Field>
         <div className="grid-2 mt12">
-          <Field label="Trường dùng để khớp từ khóa" hint="“Mô tả + mã HS” cho phép phân khúc theo mã HS bằng từ khóa dạng 3102* (cần ánh xạ cột Mã HS ở bước 2).">
+          <Field label="Trường dùng để khớp từ khóa" hint="“Mô tả + mã HS” cho phép phân khúc theo mã HS bằng từ khóa dạng 1111* (cần ánh xạ cột Mã HS ở bước 2).">
             <Seg value={S.keywordFields || "desc"} onChange={(v) => run("Cập nhật", "updateSettings", { partial: { keywordFields: v } })} options={[{ value: "desc", label: "Mô tả hàng hóa" }, { value: "desc_hs", label: "Mô tả + mã HS" }]} />
           </Field>
           <Field label="Cách khớp từ khóa" hint="Từ nguyên vẹn: “UREA” không khớp “THIOUREA”. Chứa chuỗi: giữ hành vi bản cũ (dễ khớp nhầm với từ khóa ngắn).">
@@ -265,7 +269,7 @@ export function ClassifyStep() {
               {R.hasMatrix ? <Table maxHeight={380} columns={[{ key: "keyword", label: "Từ khóa", render: (k) => <b>{k.keyword}</b> }, { key: "segment", label: "Phân khúc" }, { key: "rows", label: "Dòng khớp", num: true, render: (k) => (k.rows ? n(k.rows) : <Pill tone="mute">0</Pill>) }]} rows={kws} /> : <Empty title="Không dùng bộ từ khóa" />}
             </Card>
           </div>
-          <Card title="Mô tả chưa phân loại" sub="Sắp xếp theo trị giá. Mở bước 10 → “Xem trước độ phủ & gợi ý” để được gợi ý từ khóa tự động và thêm bằng một cú bấm.">
+          <Card title="Mô tả chưa phân loại" sub="Sắp xếp theo trị giá. Mở bước 12 → “Xem trước độ phủ & gợi ý” để được gợi ý từ khóa tự động và thêm bằng một cú bấm.">
             <Table maxHeight={420} columns={[{ key: "desc", label: "Mô tả hàng hóa", className: "wrap" }, { key: "rows", label: "Dòng", num: true, render: (u) => n(u.rows) }, { key: "value", label: "Trị giá", num: true, render: (u) => usd(u.value) }]} rows={R.unclassifiedTop} />
           </Card>
         </>
@@ -274,7 +278,7 @@ export function ClassifyStep() {
   );
 }
 
-/* ═════════ BƯỚC 12 — IQR ═════════ */
+/* ═════════ BƯỚC 14 — IQR ═════════ */
 export function IqrStep() {
   const { state, run } = useApp();
   const S = state?.settings || {};
@@ -283,7 +287,7 @@ export function IqrStep() {
   const [year, setYear] = useState(years[years.length - 1]);
   const colors = useSegColors(state);
   const upd = (partial) => run("Cập nhật", "updateSettings", { partial });
-  const rows = R?.years?.[year] ? Object.entries(R.years[year]).map(([segment, v]) => ({ segment, ...v })).sort((a, b) => b.n - a.n) : [];
+  const rows = R?.years?.[year] ? Object.entries(R.years[year]).map(([key, v]) => ({ ...v, segment: v.segment ?? key, __key: key, label: v.product ? `${v.product} › ${v.segment}` : v.segment ?? key })).sort((a, b) => (a.product || "").localeCompare(b.product || "") || b.n - a.n) : [];
   const totOut = R ? years.reduce((a, yr) => a + Object.values(R.years[yr]).reduce((b, v) => b + v.outliers, 0), 0) : 0;
   return (
     <>
@@ -295,7 +299,7 @@ export function IqrStep() {
           <Field label="Thang đo" hint="Log phù hợp khi giá trải rộng nhiều bậc (thuốc thử vs phân bón)."><Toggle checked={S.iqrLog} onChange={(v) => upd({ iqrLog: v })} color="var(--phase-D)" label="Tính trên logarit của giá" /></Field>
         </div>
       </Card>
-      <RunBar id="iqr" label="Chạy lọc IQR" note="Nhóm theo Năm × Phân khúc cuối cùng; tứ phân vị như Excel QUARTILE.INC." />
+      <RunBar id="iqr" label="Chạy lọc IQR" note={`Chỉ dòng Clean · nhóm theo Năm × ${state?.results?.filter?.multiProduct ? "Sản phẩm mục tiêu × " : ""}Phân khúc cuối cùng; tứ phân vị như Excel QUARTILE.INC. Dòng ngoại lai vẫn ở Clean (gắn cờ).`} />
       {R && (
         <>
           <div className="kpis mb12">
@@ -304,7 +308,7 @@ export function IqrStep() {
           </div>
           <Card title="Thống kê theo phân khúc" sub="Hộp = Q1→Q3, vạch đậm = trung vị, râu = ngưỡng dưới→ngưỡng trên (USD/tấn)." tools={<YearSelect years={years} value={year} onChange={setYear} />}>
             <Table maxHeight={560} columns={[
-              { key: "segment", label: "Phân khúc", render: (r) => <b>{r.segment}</b> },
+              { key: "segment", label: R.multiProduct ? "Sản phẩm › Phân khúc" : "Phân khúc", render: (r) => <b>{r.label}</b> },
               { key: "n", label: "Số giá", num: true, render: (r) => n(r.n) },
               { key: "box", label: "Phân bố", render: (r) => <MiniBox v={r} color={colors[r.segment] || "#E8590C"} /> },
               { key: "q1", label: "Q1", num: true, render: (r) => price(r.q1) }, { key: "median", label: "Trung vị", num: true, render: (r) => <b>{price(r.median)}</b> }, { key: "q3", label: "Q3", num: true, render: (r) => price(r.q3) },
@@ -319,12 +323,7 @@ export function IqrStep() {
   );
 }
 
-/* ═════════ BƯỚC 13 — CHỈ SỐ PHÂN KHÚC ═════════ */
-const RULES = [
-  { value: "AND", label: "AND — vừa lệch giá trị vừa giá trị ngoại lai IQR", desc: "Thận trọng nhất, giống bản cũ. Có thể bỏ sót lỗi sai đơn vị (dòng sai đơn vị thường vẫn khớp Đơn giá × Lượng)." },
-  { value: "IQR", label: "IQR — mọi giá trị ngoại lai IQR", desc: "Khuyến nghị cho phân tích mặt bằng giá: loại mọi mức giá bất thường trong phân khúc." },
-  { value: "OR", label: "OR — lệch giá trị HOẶC giá trị ngoại lai IQR", desc: "Chặt nhất: loại thêm cả dòng có số liệu tự mâu thuẫn." },
-];
+/* ═════════ BƯỚC 15 — CHỈ SỐ PHÂN KHÚC ═════════ */
 export function MetricsStep() {
   const { state, run, yLabel } = useApp();
   const S = state?.settings || {};
@@ -334,59 +333,59 @@ export function MetricsStep() {
   const colors = useSegColors(state);
   const upd = (partial) => run("Cập nhật", "updateSettings", { partial });
   const Y = R?.years?.[year];
-  const sens = Y?.sensitivity;
+  const mp = !!R?.multiProduct;
+  const lbl = (r) => (mp && r.product && !r.key?.startsWith("__") ? `${r.product} › ${r.segment}` : r.segment);
+  const cmpRows = (Y?.rows || []).map((r) => ({ ...r, label: lbl(r), colorKey: r.segment, before: r.priceAll, after: r.priceClean }));
   return (
     <>
       <StepHero id="metrics" />
-      <div className="grid-2">
-        <Card title="Quy tắc loại giá trị ngoại lai">
-          <RadioCards color="var(--phase-D)" value={S.outlierRule} onChange={(v) => upd({ outlierRule: v })} options={RULES.map((r) => ({ ...r, badge: sens ? <Pill tone="mute">{yLabel(year)}: loại {n(sens[r.value]?.excluded)} dòng · giá BQ {price(sens[r.value]?.avgPrice)}</Pill> : null }))} />
-        </Card>
-        <Card title="Luôn loại khỏi số liệu sau lọc">
-          <ul className="small" style={{ paddingLeft: 18, lineHeight: 1.9 }}>
-            <li>Dòng <b>Ngoài phạm vi sản phẩm</b> (khớp cột LOẠI TRỪ của bộ từ khóa).</li>
-            <li>Dòng <b>nghi trùng nguồn khác</b>: {S.excludeCrossSourceDup ? <Pill tone="ok">đang loại</Pill> : <Pill tone="mute">đang giữ</Pill>} <span className="muted">(đổi ở bước 8)</span></li>
-          </ul>
-          <div className="mt12"><Toggle checked={S.excludeDuplicates} onChange={(v) => upd({ excludeDuplicates: v })} color="var(--phase-D)" label="Loại cả dòng trùng lặp hoàn toàn (cùng nguồn)" /></div>
-          <div className="hint mt8">Mặc định giữ: nhiều lô hàng giống hệt nhau trong cùng tháng là bình thường với dữ liệu hải quan.</div>
-        </Card>
-      </div>
+      <Card title="Cách tính trên dữ liệu Clean">
+        <ul className="small" style={{ paddingLeft: 18, lineHeight: 1.9 }}>
+          <li>Chỉ dùng dòng <b>Clean</b> (Giữ lại sau lọc = Có ở bước 9). Số dòng và trị giá gồm mọi dòng Clean; lượng gồm mọi dòng quy đổi được về tấn.</li>
+          <li>Dòng <b>ngoại lai IQR</b> và <b>giá/tấn phi lý</b> vẫn được cộng vào số dòng, trị giá, lượng — nhưng mặc định <b>không dùng để tính giá</b>.</li>
+          {mp && <li>Khai từ 2 sản phẩm mục tiêu ⇒ chỉ số tách theo Sản phẩm × Phân khúc, kèm dòng tổng của từng sản phẩm.</li>}
+        </ul>
+        <div className="mt12"><Toggle checked={!!S.priceStatsIncludeFlagged} onChange={(v) => upd({ priceStatsIncludeFlagged: v })} color="var(--phase-D)" label="Tính giá trên cả dòng có cờ (để so sánh)" /></div>
+      </Card>
       <RunBar id="metrics" label="Tính chỉ số phân khúc" note="Giá bình quân = Σ Trị giá / Σ Lượng (tấn)." />
       {R && Y && (
         <>
           <PartialYearNote />
           <Tabs value={year} onChange={setYear} color="var(--phase-D)" tabs={years.map((y) => ({ value: y, label: yLabel(y) }))} />
           <div className="kpis mb12">
-            <Kpi label="Giá bình quân sau lọc" value={price(Y.total.after.avgPrice)} sub="USD/tấn — trong phạm vi sản phẩm" color="var(--phase-D)" />
-            <Kpi label="Trung vị giá sau lọc" value={price(Y.total.after.median)} sub="USD/tấn" color="var(--phase-D)" />
-            <Kpi label="Tổng lượng sau lọc" value={n(Y.total.after.qty, 0)} sub="tấn" color="var(--phase-D)" />
-            <Kpi label="Tổng trị giá sau lọc" value={usd(Y.total.after.value)} color="var(--phase-D)" />
-            <Kpi label="Dòng có giá: trước → sau" value={`${n(Y.total.before.count)} → ${n(Y.total.after.count)}`} color="var(--text-3)" />
+            <Kpi label="Giá bình quân" value={price(Y.total.price.avgPrice)} sub={`USD/tấn — ${R.includeFlagged ? "gồm cả dòng có cờ" : "không gồm dòng có cờ"}`} color="var(--phase-D)" />
+            <Kpi label="Trung vị giá" value={price(Y.total.price.median)} sub="USD/tấn" color="var(--phase-D)" />
+            <Kpi label="Tổng lượng (Clean)" value={n(Y.total.qty, 0)} sub={`tấn · trong đó dòng có cờ ${n(Y.total.flaggedQty, 0)} tấn`} color="var(--phase-D)" />
+            <Kpi label="Tổng trị giá (Clean)" value={usd(Y.total.value)} sub={`${n(Y.total.rows)} dòng Clean`} color="var(--phase-D)" />
+            <Kpi label="Dòng dùng tính giá" value={n(Y.total.price.count)} sub={`${n(Y.total.flaggedRows)} dòng có cờ · ${n(Y.rowsDropped)} dòng đã loại ở bước 9`} color="var(--text-3)" />
           </div>
-          <Card title={`Giá bình quân theo phân khúc — ${year}`} sub="Thanh xám: trước lọc · thanh màu: sau lọc (USD/tấn).">
-            <PriceCompare rows={Y.rows.filter((r) => r.segment !== OUT_OF_SCOPE)} colors={colors} />
+          <Card title={`Giá bình quân theo phân khúc — ${yLabel(year)}`} sub="Thanh xám: tính cả dòng có cờ · thanh màu: không gồm dòng có cờ (USD/tấn).">
+            <PriceCompare rows={cmpRows} colors={colors} labels={["Tính cả dòng có cờ", "Không gồm dòng có cờ"]} />
           </Card>
           <Card title="Bảng chỉ số chi tiết">
-            <Table maxHeight={480} rowClass={(r) => (r.__total ? "total" : r.segment === OUT_OF_SCOPE ? "dim" : "")} columns={[
-              { key: "segment", label: "Phân khúc", className: "nowrap", render: (r) => <b>{r.segment}</b> },
-              { key: "bc", label: "Trước: dòng", num: true, render: (r) => n(r.before.count) }, { key: "bp", label: "Trước: giá BQ", num: true, render: (r) => price(r.before.avgPrice) },
-              { key: "ac", label: "Sau: dòng", num: true, render: (r) => n(r.after.count) }, { key: "aq", label: "Sau: lượng (tấn)", num: true, render: (r) => n(r.after.qty, 0) },
-              { key: "av", label: "Sau: trị giá", num: true, render: (r) => usd(r.after.value) }, { key: "ap", label: "Sau: giá BQ", num: true, render: (r) => <b>{price(r.after.avgPrice)}</b> },
-              { key: "am", label: "Trung vị", num: true, render: (r) => price(r.after.median) }, { key: "p", label: "P25 – P75", num: true, render: (r) => `${price(r.after.p25)} – ${price(r.after.p75)}` },
+            <Table maxHeight={480} rowClass={(r) => (r.__total ? "total" : "")} columns={[
+              { key: "segment", label: mp ? "Sản phẩm › Phân khúc" : "Phân khúc", className: "nowrap", render: (r) => <b>{lbl(r)}</b> },
+              { key: "rows", label: "Dòng Clean", num: true, render: (r) => n(r.rows) },
+              { key: "value", label: "Trị giá", num: true, render: (r) => usd(r.value) },
+              { key: "qty", label: "Lượng (tấn)", num: true, render: (r) => n(r.qty, 0) },
               { key: "sh", label: "Tỷ trọng lượng", num: true, render: (r) => (r.qtyShare == null ? "—" : pct(r.qtyShare, 1)) },
-              { key: "ex", label: "Bị loại", num: true, render: (r) => n(r.excluded) },
-            ]} rows={[...Y.rows, { ...Y.total, __total: true, __key: "total" }]} />
-            {Object.keys(Y.reasons).length > 0 && <div className="row mt12">{Object.entries(Y.reasons).map(([k, v]) => <span key={k} className="chip">{k}: <b>{n(v)}</b></span>)}</div>}
+              { key: "fl", label: "Dòng có cờ", num: true, render: (r) => (r.flaggedRows ? <Pill tone="warn" title={`Ngoại lai IQR: ${r.flagIqr} · Giá phi lý: ${r.flagInsane}`}>{n(r.flaggedRows)}</Pill> : "0") },
+              { key: "pc", label: "Dòng tính giá", num: true, render: (r) => n(r.price.count) },
+              { key: "ap", label: "Giá BQ", num: true, render: (r) => <b>{price(r.price.avgPrice)}</b> },
+              { key: "am", label: "Trung vị", num: true, render: (r) => price(r.price.median) },
+              { key: "p", label: "P25 – P75", num: true, render: (r) => `${price(r.price.p25)} – ${price(r.price.p75)}` },
+              { key: "pa", label: R.includeFlagged ? "Giá BQ không gồm cờ" : "Giá BQ gồm cả cờ", num: true, render: (r) => price(R.includeFlagged ? r.priceClean.avgPrice : r.priceAll.avgPrice) },
+            ]} rows={[...Y.rows.map((r) => ({ ...r, __key: r.key })), ...(Y.productTotals || []).map((r) => ({ ...r, __key: r.key, __total: true })), { ...Y.total, __total: true, __key: "total" }]} />
           </Card>
-          <Card title="Tổng hợp nhiều năm (sau lọc)" sub="Lượng (tấn) · Giá bình quân (USD/tấn) theo phân khúc và năm.">
+          <Card title="Tổng hợp nhiều năm (Clean)" sub="Lượng (tấn) · Giá bình quân (USD/tấn) theo phân khúc và năm.">
             <div className="tbl-wrap" style={{ maxHeight: 460 }}>
               <table className="tbl">
-                <thead><tr><th>Phân khúc</th>{years.map((y) => <th key={y} className="num">{yLabel(y)}</th>)}</tr></thead>
+                <thead><tr><th>{mp ? "Sản phẩm › Phân khúc" : "Phân khúc"}</th>{years.map((y) => <th key={y} className="num">{yLabel(y)}</th>)}</tr></thead>
                 <tbody>
-                  {R.segments.filter((s) => s !== OUT_OF_SCOPE).map((seg) => (
-                    <tr key={seg}>
-                      <td className="nowrap"><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: colors[seg], marginRight: 8 }} /><b>{seg}</b></td>
-                      {years.map((y) => { const v = R.pivot[seg][y]; return <td key={y} className="num">{v && v.count ? <><div><b>{price(v.avgPrice)}</b> <span className="muted small">USD/t</span></div><div className="muted small">{n(v.qty, 0)} tấn</div></> : <span className="muted">—</span>}</td>; })}
+                  {R.segments.map((sg) => (
+                    <tr key={sg.key}>
+                      <td className="nowrap"><i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: colors[sg.segment], marginRight: 8 }} /><b>{sg.key}</b></td>
+                      {years.map((y) => { const v = R.pivot[sg.key][y]; return <td key={y} className="num">{v && v.count ? <><div><b>{price(v.avgPrice)}</b> <span className="muted small">USD/t</span></div><div className="muted small">{n(v.qty, 0)} tấn</div></> : <span className="muted">—</span>}</td>; })}
                     </tr>
                   ))}
                 </tbody>
@@ -399,7 +398,7 @@ export function MetricsStep() {
   );
 }
 
-/* ═════════ BƯỚC 14 — XUẤT KẾT QUẢ ═════════ */
+/* ═════════ BƯỚC 16 — XUẤT KẾT QUẢ ═════════ */
 export function ExportStep() {
   const { state, run, download, setProfileOpen, yLabel, go } = useApp();
   const S = state?.settings || {};
@@ -416,7 +415,7 @@ export function ExportStep() {
         <div className="settings-grid">
           <Field label="Tên dự án (tiền tố tên file)"><input className="input" defaultValue={S.projectName} onBlur={(e) => e.target.value !== S.projectName && upd({ projectName: e.target.value || "ChemSeg" })} /></Field>
           <Field label="Ngôn ngữ tiêu đề cột tính toán" hint="Tiếng Anh: giữ tên cột kiểu cũ (Purchaser_Standardize…) cho công thức/pivot cũ."><Seg value={S.headerLanguage} onChange={(v) => upd({ headerLanguage: v })} options={[{ value: "vi", label: "Tiếng Việt" }, { value: "en", label: "Tiếng Anh" }]} /></Field>
-          <Field label="Sheet “Sau lọc”"><Toggle checked={S.exportAfterSheet} onChange={(v) => upd({ exportAfterSheet: v })} color="var(--phase-E)" label="Xuất thêm trang tính chỉ gồm dòng giữ lại" /></Field>
+          <Field label="Sheet Full" hint="Sheet Clean luôn có. Tắt Full khi chỉ cần dữ liệu đã lọc (tệp nhẹ hơn)."><Toggle checked={S.exportFullSheet !== false} onChange={(v) => upd({ exportFullSheet: v })} color="var(--phase-E)" label="Kèm trang tính Full (mọi dòng, có Lý do loại)" /></Field>
           <Field label="Cột gốc"><Toggle checked={S.exportAllOriginalColumns} onChange={(v) => upd({ exportAllOriginalColumns: v })} color="var(--phase-E)" label="Giữ mọi cột gốc (kể cả cột chưa ánh xạ như SITC)" /></Field>
         </div>
       </Card>
@@ -424,7 +423,7 @@ export function ExportStep() {
         <Card title="Báo cáo kiểm toán" icon={<FileText size={20} color="var(--phase-E)" />} sub="19 trang tính: tổng quan, nhật ký từng bước, từ điển doanh nghiệp, nhóm doanh nghiệp Top, chỉ số, từ điển cột, cấu hình.">
           <Btn kind="primary" size="lg" color="var(--phase-E)" icon={FileSpreadsheet} disabled={!anyDone} onClick={() => download("Tạo báo cáo kiểm toán", "exportAudit")}>Tải báo cáo kiểm toán</Btn>
         </Card>
-        <Card title="Dữ liệu chi tiết từng năm" icon={<Layers size={20} color="var(--phase-E)" />} sub="Mọi cột gốc + toàn bộ cột tính toán; mỗi năm một tệp (tránh tràn bộ nhớ).">
+        <Card title="Dữ liệu chi tiết từng năm" icon={<Layers size={20} color="var(--phase-E)" />} sub="Mỗi năm một tệp: sheet Full (mọi dòng, mọi cột gốc + cột tính toán, Giữ lại sau lọc, Lý do loại) và sheet Clean (dòng giữ lại, cột rút gọn + 4 cột final).">
           <div className="row">{years.map((y) => <Btn key={y} kind="ghost" icon={Download} disabled={!anyDone} onClick={() => download(`Tạo dữ liệu chi tiết ${y}`, "exportDetail", { year: y })}>{yLabel(y)}</Btn>)}</div>
         </Card>
       </div>
@@ -437,7 +436,7 @@ export function ExportStep() {
         </div>
       </Card>
       <div className="action-bar">
-        <div className="note">Bước tiếp theo: rà soát bộ dữ liệu đã xử lý — trường hợp nào loại khỏi database, cột nào cần đối chiếu chéo.</div>
+        <div className="note">Bước tiếp theo: rà soát bộ dữ liệu đã xử lý — dòng nào đã bị loại khỏi Clean, dòng nào chỉ gắn cờ, cột nào cần đối chiếu chéo.</div>
         <div className="spacer" />
         <Btn kind="primary" color="var(--phase-E)" icon={ArrowRight} onClick={() => go("review")}>Sang bước Rà soát dữ liệu sau xử lý</Btn>
       </div>

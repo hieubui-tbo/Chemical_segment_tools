@@ -11,12 +11,14 @@ import { UploadStep, SchemaStep, QualityStep, BackfillStep, ValidateStep, UnitsS
 import { EntityStep, RankingStep, IndustryStep } from "./steps/MarketSteps.jsx";
 import { KeywordsStep, ClassifyStep, IqrStep, MetricsStep, ExportStep } from "./steps/SegmentSteps.jsx";
 import { ReviewStep } from "./steps/ReviewStep.jsx";
+import { FilterStep } from "./steps/FilterStep.jsx";
+import { IdentifyStep } from "./steps/IdentifyStep.jsx";
 import orgLogo from "./assets/logo-tbo-mark.png";
 import { ProfileManager } from "./ui/ProfileManager.jsx";
 
 
 const VIEWS = {
-  upload: UploadStep, schema: SchemaStep, quality: QualityStep, backfill: BackfillStep, validate: ValidateStep, units: UnitsStep,
+  upload: UploadStep, schema: SchemaStep, quality: QualityStep, identify: IdentifyStep, backfill: BackfillStep, validate: ValidateStep, filter: FilterStep, units: UnitsStep,
   entity: EntityStep, ranking: RankingStep, industry: IndustryStep, keywords: KeywordsStep, classify: ClassifyStep, iqr: IqrStep, metrics: MetricsStep, export: ExportStep, review: ReviewStep,
 };
 

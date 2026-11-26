@@ -1,14 +1,14 @@
 /* ═══════════════════════════════════════════════════════════════
    XUẤT FILE EXCEL
    - Báo cáo kiểm toán (tóm tắt + từ điển DN + nhật ký từng bước + từ điển cột + cấu hình)
-   - Dữ liệu chi tiết từng năm (mọi cột gốc + cột tính toán, có cột "Giữ lại sau lọc")
+   - Dữ liệu chi tiết từng năm: sheet Full (mọi dòng, cột "Giữ lại sau lọc" + "Lý do loại") và sheet Clean (dòng giữ lại)
    - File nghiên cứu Top DN (theo phạm vi) & danh sách DN cần nghiên cứu ngành (gộp nhiều năm)
    - File rà soát tên DN (điền "Tên chuẩn hóa (sửa)" rồi tải lại làm từ điển)
    - File mẫu: bộ từ khóa, Industry Master, từ điển DN
-   - Tệp rà soát dữ liệu sau xử lý (bước 15): mỗi trường hợp một trang tính, cột đối chiếu + cột Quyết định
+   - Tệp rà soát dữ liệu sau xử lý (bước 17): mỗi trường hợp một trang tính, cột đối chiếu + cột Quyết định
    ═══════════════════════════════════════════════════════════════ */
 import * as XLSX from "xlsx";
-import { COLUMN_DEFS, COLUMN_MAP, DETAIL_COMPUTED_ORDER, headerLabel } from "../columns.js";
+import { COLUMN_DEFS, COLUMN_MAP, DETAIL_COMPUTED_ORDER, FULL_DROP, CLEAN_RAW_FIELDS, CLEAN_COMPUTED, headerLabel } from "../columns.js";
 import { SCHEMA_FIELDS, STEPS, DEFAULT_SETTINGS, LABELS } from "../constants.js";
 import { safeSheetName, safeFileName } from "../text.js";
 import { scopeLabel } from "../steps/ranking.js";
@@ -16,6 +16,7 @@ import { yearLabel, periodLabel } from "../period.js";
 import { normalizeProfile } from "../profile.js";
 import { applyProfile, profileFromEngine } from "../profileApply.js";
 import { REVIEW_CASES, REVIEW_TIERS, REVIEW_MODE, CROSS_CHECKS, REVIEW_STEPS, computeReview, reviewRowColumns, rowsOfCase } from "../review.js";
+import { RULES as Q_RULES } from "../steps/filter.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -53,20 +54,21 @@ export function buildAuditWorkbook(engine) {
   const sheetsInfo = [
     ["01_Tổng quan", "Các chỉ tiêu chính theo năm qua từng bước xử lý."],
     ["02_Chất lượng", "Thống kê ô hợp lệ/thiếu/0/âm/chữ cho các cột số; ô trống/giá trị thay thế cho cột chữ; dòng trùng lặp."],
-    ["03_Bổ sung-Đối chiếu", "Số dòng được bổ sung Đơn giá/Trị giá/Lượng; phân bố độ lệch Đơn giá × Lượng so với Trị giá."],
-    ["04_Quy đổi đơn vị", "Bảng đơn vị → hệ số quy đổi về tấn (nguồn hệ số, gợi ý, số dòng suy luận từ mô tả)."],
+    ["02b_Nhận diện sản phẩm", "Bước 4: số dòng và trị giá nhận diện được / bị Q0 theo năm; từ khóa nhận diện của từng sản phẩm; mô tả bị Q0 nhiều trị giá nhất."],
+    ["03_Bổ sung-Đối chiếu", "Số dòng được bổ sung Đơn giá/Trị giá/Lượng; ngưỡng lệch từng năm (chỉ ước lượng trên dòng đã nhận diện) và phân bố độ lệch Đơn giá × Lượng so với Trị giá."],
+    ["04_Quy đổi đơn vị", "Bảng đơn vị → hệ số quy đổi về tấn (nguồn hệ số, gợi ý); giá USD/tấn theo từng lựa chọn hệ số của đơn vị cần quyết định, cạnh mốc so sánh. Chỉ quy đổi đơn vị khối lượng cụ thể."],
     ["05_Từ điển doanh nghiệp mua", "Mỗi dòng = một nhóm doanh nghiệp mua sau chuẩn hóa: mã, tên, các biến thể, giá trị, độ tin cậy, cảnh báo rủi ro."],
     ["06_Từ điển doanh nghiệp bán", "Tương tự cho doanh nghiệp bán (nhà cung cấp)."],
-    ["07_Biến thể tên (sửa)", "Mỗi dòng = một cách viết tên gốc. Điền cột \"Tên chuẩn hóa (sửa)\" rồi tải lại ở bước 4 để sửa gộp/tách."],
+    ["07_Biến thể tên (sửa)", "Mỗi dòng = một cách viết tên gốc. Điền cột \"Tên chuẩn hóa (sửa)\" rồi tải lại ở bước 5 để sửa gộp/tách."],
     ["08_Placeholder", "Các tên bị coi là không xác định (TO ORDER, NONE, ô trống…) và lý do."],
-    ["09_Trùng nguồn", "Giao dịch nghi trùng giữa các nguồn dữ liệu (cặp nguồn, số dòng, giá trị)."],
+    ["09_Lọc Full-Clean", "Phễu Tổng → Q0 → Q1 → Q2 → Q3 → Q4 → Clean theo năm (dòng & trị giá); nghi trùng; Q2 theo sản phẩm × từ khóa loại trừ; giá tham chiếu & khoảng hợp lý theo sản phẩm; thứ tự ưu tiên nguồn, cặp nguồn trùng (Q4)."],
     ["10_Top DN", "Danh sách doanh nghiệp thuộc Top theo từng năm & phạm vi."],
     ["11_Ngành", "Kết quả gán ngành; doanh nghiệp thuộc Top chưa có ngành; xung đột trong Industry Master."],
     ["12_Từ khóa", "Số dòng khớp từng từ khóa; từ khóa không khớp dòng nào; mô tả chưa phân loại nhiều nhất."],
     ["13_Phân loại", "Phân bố phân khúc cuối cùng theo năm."],
-    ["14_IQR", "Tứ phân vị, ngưỡng và số giá trị ngoại lai theo Năm × Phân khúc."],
-    ["15_Chỉ số phân khúc", "Lượng, trị giá, giá bình quân, trung vị — trước và sau lọc giá trị ngoại lai."],
-    ["16_Tổng hợp nhiều năm", "Bảng chéo Phân khúc × Năm (sau lọc)."],
+    ["14_IQR", "Tứ phân vị, ngưỡng và số giá trị ngoại lai theo Năm × (Sản phẩm) × Phân khúc — chỉ dòng Clean."],
+    ["15_Chỉ số phân khúc", "Trên dòng Clean: số dòng, trị giá, lượng (tấn), giá bình quân, trung vị — dòng có cờ không dùng tính giá."],
+    ["16_Tổng hợp nhiều năm", "Bảng chéo Phân khúc × Năm (dòng Clean)."],
     ["17_Từ điển cột", "Ý nghĩa & cách tính mọi cột trong tệp dữ liệu chi tiết."],
     ["18_Cấu hình", "Toàn bộ tham số đã dùng + ánh xạ cột từng năm (để tái lập kết quả)."],
   ];
@@ -90,13 +92,18 @@ export function buildAuditWorkbook(engine) {
   row("Dòng trùng lặp hoàn toàn", (yr) => R.quality?.years[yr]?.duplicates);
   row("Dòng đủ dữ liệu cốt lõi (%)", (yr) => r2(R.quality?.years[yr]?.coreCompletePct * 100, 1));
   row("Dòng được bổ sung số liệu", (yr) => R.backfill?.years[yr]?.backfilled);
-  row("Dòng quy đổi được về tấn", (yr) => R.units ? R.units.years[yr].converted + R.units.years[yr].inferred : null);
-  row("  trong đó suy luận từ mô tả", (yr) => R.units?.years[yr]?.inferred);
+  row("Dòng quy đổi được về tấn", (yr) => R.units?.years[yr]?.converted);
   row("Dòng có đơn giá USD/tấn", (yr) => R.units?.years[yr]?.priced);
-  row("Dòng giá/tấn phi lý (nghi sai đơn vị)", (yr) => R.units?.years[yr]?.insane);
   row("Dòng lệch giá trị vượt ngưỡng", (yr) => R.validate?.years[yr]?.bad);
-  row("Dòng nghi trùng nguồn khác", (yr) => R.validate?.crossSource?.years?.[yr]?.rows);
-  row("Giá trị nghi trùng nguồn khác (USD)", (yr) => r2(R.validate?.crossSource?.years?.[yr]?.value, 0));
+  row("Lọc — Q0 Không nhận diện được sản phẩm (bước 4)", (yr) => R.filter?.years[yr]?.Q0);
+  row("Lọc — Q1 Trống cả ba giá trị gốc", (yr) => R.filter?.years[yr]?.Q1);
+  row("Lọc — Q2 Ngoài phạm vi nghiên cứu", (yr) => R.filter?.years[yr]?.Q2);
+  row("Lọc — Q3 Đơn giá × Lượng không khớp Trị giá", (yr) => R.filter?.years[yr]?.Q3);
+  row("Lọc — Q4 Trùng giữa các nguồn", (yr) => R.filter?.years[yr]?.Q4);
+  row("Dòng Clean (giữ lại sau lọc)", (yr) => R.filter?.years[yr]?.kept);
+  row("Trị giá Clean (USD)", (yr) => r2(R.filter?.years[yr]?.keptValue, 0));
+  row("Dòng nghi trùng giữa các nguồn (giữ lại)", (yr) => R.filter?.years[yr]?.suspect);
+  row("Dòng Clean có cờ giá/tấn phi lý (nghi sai đơn vị)", (yr) => R.filter?.years[yr]?.insane);
   row("Doanh nghiệp mua thuộc Top (toàn cầu)", (yr) => R.ranking?.years[yr]?.scopes.P_ALL?.topCount);
   row("Doanh nghiệp mua thuộc Top (Việt Nam)", (yr) => R.ranking?.years[yr]?.scopes.P_VN?.topCount);
   row("Doanh nghiệp bán thuộc Top (toàn cầu)", (yr) => R.ranking?.years[yr]?.scopes.S_ALL?.topCount);
@@ -104,11 +111,11 @@ export function buildAuditWorkbook(engine) {
   row("Dòng phân loại theo từ khóa", (yr) => R.classify?.years[yr]?.keyword);
   row("Dòng phân loại theo ngành (dự phòng)", (yr) => R.classify?.years[yr]?.industry);
   row("Dòng chưa phân loại", (yr) => R.classify?.years[yr]?.unclassified);
-  row("Dòng ngoài phạm vi sản phẩm", (yr) => R.classify?.years[yr]?.outOfScope);
-  row("Dòng có giá — trước lọc", (yr) => R.metrics?.years[yr]?.total.before.count);
-  row("Dòng có giá — sau lọc", (yr) => R.metrics?.years[yr]?.total.after.count);
-  row("Giá bình quân sau lọc (USD/tấn)", (yr) => r2(R.metrics?.years[yr]?.total.after.avgPrice, 2));
-  row("Tổng lượng sau lọc (tấn)", (yr) => r2(R.metrics?.years[yr]?.total.after.qty, 2));
+  row("Dòng Clean có cờ (ngoại lai IQR / giá phi lý)", (yr) => R.metrics?.years[yr]?.total.flaggedRows);
+  row("Dòng dùng tính giá", (yr) => R.metrics?.years[yr]?.total.price.count);
+  row("Giá bình quân (USD/tấn)", (yr) => r2(R.metrics?.years[yr]?.total.price.avgPrice, 2));
+  row("Tổng lượng Clean (tấn)", (yr) => r2(R.metrics?.years[yr]?.total.qty, 2));
+  row("Tổng trị giá Clean (USD)", (yr) => r2(R.metrics?.years[yr]?.total.value, 0));
   addSheet(wb, used, "01_Tổng quan", ov, [44, ...years.map(() => 16)]);
 
   // 02 — Chất lượng
@@ -124,14 +131,34 @@ export function buildAuditWorkbook(engine) {
     addSheet(wb, used, "02_Chất lượng", q, [14, 28, 14, 12, 10, 10, 14, 10, 18]);
   }
 
+  // 02b — Nhận diện sản phẩm (bước 4)
+  if (R.identify) {
+    const I = R.identify;
+    const d = [["Nhận diện sản phẩm (bước 4) — mô tả hàng hóa chứa ít nhất một từ khóa nhận diện của sản phẩm; không xét từ khóa loại trừ, không dùng mã HS. Không khớp sản phẩm nào (kể cả mô tả trống) ⇒ Q0. Trị giá: trị giá gốc (trước bổ sung)."]];
+    if (!I.active) d.push(["(chưa khai sản phẩm mục tiêu — mọi dòng coi như đã nhận diện; Q0 và Q2 không áp dụng)"]);
+    d.push([]); d.push(["Năm", "Tổng dòng", "Trị giá (USD)", "Dòng nhận diện được", "Trị giá nhận diện (USD)", "Dòng Q0", "Trị giá Q0 (USD)", "Dòng thuộc từ 2 sản phẩm"]);
+    years.forEach((yr) => { const v = I.years[yr]; if (v) d.push([YL[yr], v.rows, r2(v.value, 0), v.identified, r2(v.identifiedValue, 0), v.q0, r2(v.q0Value, 0), v.multi]); });
+    if (I.active) {
+      d.push([]); d.push(["Sản phẩm mục tiêu", "Dòng nhận diện", "Trị giá (USD)", "Từ khóa nhận diện (số dòng có từ khóa này là từ khóa khớp đầu tiên)"]);
+      I.products.forEach((p) => d.push([p.name, p.rows, r2(p.value, 0), p.keywords.map((k) => `${k.keyword} (${k.rows})`).join("; ")]));
+      if (I.q0Top.length) { d.push([]); d.push(["Mô tả bị Q0 (chuẩn hóa, nhiều trị giá nhất)", "Số dòng", "Trị giá (USD)"]); I.q0Top.forEach((x) => d.push([x.desc, x.rows, r2(x.value, 0)])); }
+    }
+    addSheet(wb, used, "02b_Nhận diện sản phẩm", d, [60, 14, 18, 18, 20, 12, 16, 16]);
+  }
+
   // 03 — Bổ sung & đối chiếu
   if (R.backfill) {
     const b = [["Năm", "Đủ 3 trường", "Bổ sung Đơn giá", "Bổ sung Trị giá", "Bổ sung Lượng", "Thiếu ≥ 2 trường (không bổ sung được)"]];
     years.forEach((yr) => { const v = R.backfill.years[yr]; b.push([yr, v.complete, v.unitPrice, v.totalValue, v.quantity, v.notPossible]); });
     if (R.validate) {
-      b.push([]); b.push([`Đối chiếu giá trị (ngưỡng ${Math.round(R.validate.tolerance * 100)}%)`]);
-      b.push(["Năm", "Hợp lệ", "Lệch vượt ngưỡng", "Thiếu dữ liệu", "Đã bổ sung", "Lệch ≤1%", "1–10%", "10–30%", "30–100%", ">100%"]);
-      years.forEach((yr) => { const v = R.validate.years[yr]; b.push([yr, v.ok, v.bad, v.missing, v.backfilled, v.b1, v.b10, v.b30, v.b100, v.bInf]); });
+      const V = R.validate, pc = (x) => (typeof x === "number" && Number.isFinite(x) ? r2(x * 100, 3) : null);
+      b.push([]); b.push([V.mode === "manual" ? `Đối chiếu giá trị — ngưỡng cố định ${pc(V.fixed)}% cho mọi năm` : "Đối chiếu giá trị — ngưỡng tự động theo phân bố độ lệch của từng năm, CHỈ ước lượng trên các dòng đã nhận diện được sản phẩm (bước 4; không gồm dòng Q0, dòng bổ sung). Cột Đối chiếu giá trị vẫn tính cho mọi dòng."]);
+      b.push(["Năm", "Dòng dùng ước lượng (đã nhận diện)", "Dòng Q0 đủ số (không dùng)", "Khớp tuyệt đối", "Có lệch (< 50%)", "Lệch ≥ 50%", "Trung vị lệch (%)", "Q1 (%)", "Q3 (%)", "Rào IQR Q3 + 1,5×IQR (%)", "Khoảng trống từ (%)", "đến (%)", "Ngưỡng áp dụng (%)", "Cách xác định", "Hợp lệ", "Lệch vượt ngưỡng", "Thiếu dữ liệu", "Đã bổ sung"]);
+      years.forEach((yr) => { const v = V.years[yr], t = V.thresholds?.[yr] || {}; b.push([yr, t.n ?? null, v.q0Checked ?? 0, t.nZero ?? null, t.nPos ?? null, t.nGross ?? null, pc(t.median), pc(t.q1), pc(t.q3), pc(t.fence), pc(t.gapLo), pc(t.gapHi), pc(t.threshold), t.how || "", v.ok, v.bad, v.missing, v.backfilled]); });
+      if (V.mode !== "manual") b.push(["Cách tính: (1) bỏ dòng lệch ≥ 50% (chắc chắn sai tiền tệ/đơn vị) khỏi phép đo; (2) mức lệch thông thường = Q1, trung vị, Q3 của các dòng có lệch; rào IQR = Q3 + 1,5 × IQR; (3) dời ngưỡng lên khoảng trống tự nhiên đầu tiên (hai dòng liền nhau cách ≥ 15%), đặt ngay trên cụm lệch thông thường; (4) giữ trong 1% – 50%. Năm có dưới 20 dòng có lệch dùng ngưỡng tính chung mọi năm."]);
+      b.push([]); b.push(["Phân bố độ lệch (số dòng, chỉ dòng đã nhận diện)", ...years]);
+      const lbl = ["Khớp tuyệt đối (0)", "≤ 0,1%", "0,1–0,5%", "0,5–1%", "1–2%", "2–3%", "3–5%", "5–10%", "10–20%", "20–30%", "30–50%", "50–100%", "100–1.000%", "> 1.000%"];
+      lbl.forEach((l, k) => b.push([l, ...years.map((yr) => V.years[yr].hist?.[k] ?? null)]));
       b.push([]); b.push(["Mẫu dòng lệch lớn nhất", "", "", "", "", "", "", ""]);
       b.push(["Năm", "Dòng Excel", "Đơn giá", "Lượng", "Trị giá", "Đơn giá × Lượng", "Tỷ lệ lệch", "Đơn vị", "Mô tả"]);
       R.validate.samples.forEach((s) => b.push([s.year, s.row, s.unitPrice, s.quantity, s.totalValue, r2(s.calc, 2), r2(s.diff, 4), s.unit, String(s.desc ?? "").slice(0, 200)]));
@@ -141,10 +168,18 @@ export function buildAuditWorkbook(engine) {
 
   // 04 — Đơn vị
   if (R.units) {
-    const u = [["Đơn vị (chuẩn hóa)", "Ví dụ gốc", "Loại", "Diễn giải", "Số dòng", "Dòng có trị giá & lượng", "Trị giá (USD)", "Hệ số từ điển", "Hệ số áp dụng", "Nguồn hệ số", "Gợi ý hệ số", "Giá ngụ ý theo gợi ý (USD/tấn)", "Dòng suy luận từ mô tả"]];
-    R.units.units.forEach((t) => u.push([t.unit, t.examples, t.kind, t.label, t.rows, t.rowsPriced, r2(t.value, 0), t.dictFactor, t.appliedFactor, t.source, t.suggestion?.factor ?? null, r2(t.suggestion?.impliedPrice, 0), t.inferred]));
-    u.push([]); u.push(["Giá tham chiếu (trung vị có trọng số trị giá, USD/tấn)", r2(R.units.refPrice, 2)]);
-    addSheet(wb, used, "04_Quy đổi đơn vị", u, [20, 24, 20, 30, 10, 14, 16, 12, 12, 12, 12, 18, 14]);
+    const u = [["Đơn vị (chuẩn hóa)", "Ví dụ gốc", "Loại", "Diễn giải", "Số dòng", "Dòng có trị giá & lượng", "Trị giá (USD)", "Hệ số từ điển", "Hệ số áp dụng", "Nguồn hệ số", "Gợi ý hệ số (chưa áp dụng)", "Giá ngụ ý theo gợi ý (USD/tấn)"]];
+    R.units.units.forEach((t) => u.push([t.unit, t.examples, t.kind, t.label, t.rows, t.rowsPriced, r2(t.value, 0), t.dictFactor, t.appliedFactor, t.source, t.suggestion?.factor ?? null, r2(t.suggestion?.impliedPrice, 0)]));
+    u.push([]); u.push(["Giá tham chiếu và cờ giá/tấn phi lý: tính ở bước 9, trên dữ liệu Clean, riêng từng sản phẩm — xem trang 09_Lọc Full-Clean."]);
+    u.push([]); u.push(["Mốc so sánh (chỉ để hiển thị): trung vị có trọng số trị giá của giá USD/tấn — dòng cùng sản phẩm, đã nhận diện, đơn vị khối lượng rõ ràng (hệ số từ điển), gộp mọi năm", "Số dòng", "Mốc (USD/tấn)"]);
+    (R.units.benchmarks || []).forEach((b) => u.push([b.name, b.rows, r2(b.price, 2)]));
+    const ch = R.units.factorChoices || [];
+    const dec = R.units.units.filter((t) => t.decide && t.priceCheck?.length);
+    if (dec.length) {
+      u.push([]); u.push(["Đơn vị cần quyết định — giá USD/tấn theo từng lựa chọn hệ số", "Sản phẩm", "Số dòng", "Mốc so sánh (USD/tấn)", ...ch.map((c) => c.label), "Lựa chọn gần mốc nhất"]);
+      dec.forEach((t) => t.priceCheck.forEach((c) => u.push([t.unit, c.product, c.rows, r2(c.benchmark, 2), ...ch.map((x) => r2(c.options.find((o) => o.f === x.f)?.price, 2)), c.closest ?? null])));
+    }
+    addSheet(wb, used, "04_Quy đổi đơn vị", u, [20, 24, 20, 30, 10, 14, 16, 12, 12, 12, 14, 18]);
   }
 
   // 05–08 — DN
@@ -162,13 +197,37 @@ export function buildAuditWorkbook(engine) {
     ["Purchaser", "Supplier"].forEach((t) => engine.entities[t].placeholder.list.slice(0, 3000).forEach((p) => ph.push([t === "Purchaser" ? "Doanh nghiệp mua" : "Doanh nghiệp bán", p.raw, p.count, r2(p.value, 0), p.reason])));
     addSheet(wb, used, "08_Placeholder", ph, [10, 50, 10, 16, 40]);
   }
-  const xs = R.validate?.crossSource;
-  if (xs?.enabled && xs.mapped) {
-    const a = [["Nguồn bị đánh dấu ↔ Nguồn được giữ", "Số dòng", "Trị giá (USD)"]];
-    xs.bySource.forEach((b) => a.push([b.pair, b.rows, r2(b.value, 0)]));
-    a.push([]); a.push(["Năm", "Số dòng", "Trị giá (USD)"]);
-    years.forEach((yr) => a.push([yr, xs.years[yr]?.rows ?? 0, r2(xs.years[yr]?.value ?? 0, 0)]));
-    addSheet(wb, used, "09_Trùng nguồn", a, [50, 12, 18]);
+  // 09 — Lọc Full → Clean
+  if (R.filter) {
+    const F = R.filter;
+    const a = [[`Lọc Full → Clean: Q0 (bước 4) → Q1 → Q2 → Q3 → Q4 (bước 9); ${F.toleranceMode === "manual" ? "ngưỡng Q3 cố định" : "ngưỡng Q3 theo từng năm"}: ${years.map((yr) => `${YL[yr]} ${F.thresholds?.[yr] ? String(r2(F.thresholds[yr].threshold * 100, 2)).replace(".", ",") + "%" : "—"}`).join(" · ")}`]];
+    a.push([]); a.push(["Phễu theo năm — số dòng", "Tổng", "Q0 - Không nhận diện được sản phẩm", "Q1 - Trống cả ba giá trị gốc", "Q2 - Ngoài phạm vi nghiên cứu", "Q3 - Đơn giá × Lượng không khớp Trị giá", "Q4 - Trùng giữa các nguồn", "Clean", "Nghi trùng (giữ lại)", "Trùng lặp cùng nguồn (giữ, chỉ gắn cờ)", "Giá/tấn phi lý (giữ, chỉ gắn cờ)"]);
+    years.forEach((yr) => { const v = F.years[yr]; if (!v) return; a.push([YL[yr], v.rows, v.Q0 ?? 0, v.Q1, v.Q2, v.Q3, v.Q4, v.kept, v.suspect, v.internalDup, v.insane ?? 0]); });
+    a.push([]); a.push(["Phễu theo năm — trị giá (USD, trị giá sạch)", "Tổng", "Q0", "Q1", "Q2", "Q3", "Q4", "Clean", "Nghi trùng (giữ lại)", "", "Giá/tấn phi lý"]);
+    years.forEach((yr) => { const v = F.years[yr]; if (!v) return; a.push([YL[yr], r2(v.value, 0), ...Q_RULES.map((k) => r2(v.dropValue[k] || 0, 0)), r2(v.keptValue, 0), r2(v.suspectValue ?? 0, 0), "", r2(v.insaneValue ?? 0, 0)]); });
+    a.push([]); a.push(["Q2 — sản phẩm mục tiêu", "Từ khóa loại trừ", "Dòng bị loại (Q2)", "Trị giá bị loại (USD)"]);
+    if (!F.targets.active) a.push(["(chưa khai sản phẩm mục tiêu — Q0 và Q2 không áp dụng)"]);
+    else if (!F.q2Table.length) a.push(["(chưa khai từ khóa loại trừ nào)"]);
+    F.q2Table.forEach((x) => a.push([x.product, x.keyword, x.rows, r2(x.value, 0)]));
+    a.push(["Ghi chú: Q2 không dùng mã HS — dòng bị loại khi mô tả có từ khóa loại trừ của mọi sản phẩm dòng đã nhận diện ở bước 4. Dòng loại theo Q2 được tính cho từ khóa khớp đầu tiên của từng sản phẩm."]);
+    a.push([]); a.push(["Sản phẩm mục tiêu", "Dòng Clean", "Trị giá Clean (USD)", "Từ khóa nhận diện (bước 4)", "Từ khóa loại trừ (bước 9)"]);
+    const tp = S.targetProducts || [];
+    F.targets.products.forEach((p, k) => a.push([p.name, p.rows, r2(p.value, 0), (tp[k]?.include || []).join("; "), (tp[k]?.exclude || []).join("; ")]));
+    const P = F.price;
+    if (P) {
+      a.push([]); a.push([`Giá tham chiếu & cờ giá/tấn phi lý (trên Clean, sau Q1–Q4) — khoảng hợp lý = giá tham chiếu ÷ k đến × k, k = ${P.factor}${P.enabled ? "" : " — ĐANG TẮT gắn cờ"}`]);
+      a.push(["Sản phẩm", "Dòng đủ điều kiện", "Giá tham chiếu (USD/tấn)", "Cận dưới (USD/tấn)", "Cận trên (USD/tấn)", "Dòng gắn cờ", "Thấp phi lý", "Cao phi lý", "Trị giá gắn cờ (USD)", "Lượng gắn cờ (tấn)", "Ghi chú"]);
+      P.products.forEach((x) => a.push([x.name, x.eligible, r2(x.ref, 2), r2(x.lo, 4), r2(x.hi, 2), x.flagged, x.flaggedLow, x.flaggedHigh, r2(x.flaggedValue, 0), r2(x.flaggedQty, 3), x.ref ? "" : `không đủ dữ liệu (< ${P.minRows} dòng) — không tính, không gắn cờ`]));
+      a.push([`Dòng đủ điều kiện: thuộc Clean; Sản phẩm mục tiêu chỉ gồm đúng sản phẩm đó${P.pooled ? " (chưa khai sản phẩm: một nhóm chung)" : ""}; Unit (final) = TNE; trị giá & lượng (final) > 0; không có giá trị bổ sung ở bước 6. Giá tham chiếu = trung vị có trọng số trị giá của Unit Price (final), gộp mọi năm. Cờ: mọi dòng Clean TNE ngoài khoảng (kể cả dòng bổ sung); dòng nhiều sản phẩm chỉ bị gắn cờ khi ngoài khoảng của mọi sản phẩm có giá tham chiếu. Dòng gắn cờ vẫn ở Clean, vẫn cộng trị giá và lượng, không dùng tính giá.`]);
+    }
+    a.push([]); a.push(["Thứ tự ưu tiên nguồn (Q4)", "Số dòng", "Nhóm mặc định", "Do người dùng đặt"]);
+    F.sources.forEach((x) => a.push([`${x.rank}. ${x.name}`, x.rows, x.tierLabel, x.custom ? LABELS.YES : ""]));
+    if (!F.sourceMapped) a.push(["(chưa ánh xạ cột Nguồn dữ liệu — dùng tên tệp làm nguồn)"]);
+    a.push([]); a.push(["Cột so trùng (Q4)", F.compare.join(" · ")]);
+    a.push([]); a.push(["Nguồn bị so (A) → nguồn ưu tiên (B)", "Dòng bị loại (Q4)", "Trị giá bị loại (USD)", "Nghi trùng – giữ lại", "Trị giá nghi trùng (USD)"]);
+    F.q4Pairs.forEach((x) => a.push([`${x.a} → ${x.b}`, x.dropped, r2(x.droppedValue, 0), x.suspect, r2(x.suspectValue, 0)]));
+    if (F.q2Top.length) { a.push([]); a.push(["Mô tả bị loại theo Q2 (nhiều trị giá nhất)", "Số dòng", "Trị giá (USD)", "Ghi chú phạm vi"]); F.q2Top.forEach((x) => a.push([x.desc, x.rows, r2(x.value, 0), x.why])); }
+    addSheet(wb, used, "09_Lọc Full-Clean", a, [50, 16, 22, 22, 22, 22, 18, 14, 18, 18, 22]);
   }
 
   // 10 — Top
@@ -206,37 +265,34 @@ export function buildAuditWorkbook(engine) {
     addSheet(wb, used, "12_Từ khóa", a, [90, 28, 14]);
     const c = [["Năm", "Phân khúc cuối cùng", "Số dòng", "Trị giá (USD)"]];
     years.forEach((yr) => R.classify.years[yr].segments.forEach((s) => c.push([yr, s.segment, s.rows, r2(s.value, 0)])));
-    c.push([]); c.push(["Năm", "Theo từ khóa", "Theo ngành (dự phòng)", "Chưa phân loại", "Ngoài phạm vi", "Hòa – cần rà soát", "Từ khóa khác ngành"]);
-    years.forEach((yr) => { const v = R.classify.years[yr]; c.push([yr, v.keyword, v.industry, v.unclassified, v.outOfScope, v.ties, v.mismatch]); });
+    c.push([]); c.push(["Năm (dòng Clean)", "Theo từ khóa", "Theo ngành (dự phòng)", "Chưa phân loại", "Hòa – cần rà soát", "Từ khóa khác ngành"]);
+    years.forEach((yr) => { const v = R.classify.years[yr]; c.push([yr, v.keyword, v.industry, v.unclassified, v.ties, v.mismatch]); });
     addSheet(wb, used, "13_Phân loại", c, [10, 36, 12, 16, 14, 16, 16]);
   }
 
   // 14 — IQR
   if (R.iqr) {
-    const a = [["Năm", "Phân khúc", "Số giá (n)", "Q1", "Trung vị", "Q3", "IQR", "Ngưỡng dưới", "Ngưỡng trên", "Ngoại lai", "Thấp bất thường", "Cao bất thường", "Ghi chú"]];
-    years.forEach((yr) => Object.entries(R.iqr.years[yr]).forEach(([seg, v]) => a.push([yr, seg, v.n, r2(v.q1, 2), r2(v.median, 2), r2(v.q3, 2), r2(v.iqr, 4), r2(v.lower, 2), r2(v.upper, 2), v.outliers, v.outLow, v.outHigh, v.note])));
-    a.push([]); a.push([`Hệ số k = ${R.iqr.k}; tối thiểu ${R.iqr.minN} giá/nhóm; ${R.iqr.useLog ? "tính trên logarit của giá" : "tính trên giá gốc"}; tứ phân vị theo Excel QUARTILE.INC`]);
-    addSheet(wb, used, "14_IQR", a, [8, 30, 10, 12, 12, 12, 12, 14, 14, 10, 12, 12, 50]);
+    const mp = !!R.iqr.multiProduct;
+    const a = [["Năm", ...(mp ? ["Sản phẩm mục tiêu"] : []), "Phân khúc", "Số giá (n)", "Q1", "Trung vị", "Q3", "IQR", "Ngưỡng dưới", "Ngưỡng trên", "Ngoại lai", "Thấp bất thường", "Cao bất thường", "Ghi chú"]];
+    years.forEach((yr) => Object.entries(R.iqr.years[yr]).forEach(([key, v]) => a.push([yr, ...(mp ? [v.product] : []), v.segment ?? key, v.n, r2(v.q1, 2), r2(v.median, 2), r2(v.q3, 2), r2(v.iqr, 4), r2(v.lower, 2), r2(v.upper, 2), v.outliers, v.outLow, v.outHigh, v.note])));
+    a.push([]); a.push([`Chỉ dòng Clean. Hệ số k = ${R.iqr.k}; tối thiểu ${R.iqr.minN} giá/nhóm; ${R.iqr.useLog ? "tính trên logarit của giá" : "tính trên giá gốc"}; tứ phân vị theo Excel QUARTILE.INC. Dòng ngoại lai vẫn ở Clean (gắn cờ).`]);
+    addSheet(wb, used, "14_IQR", a, [8, ...(mp ? [24] : []), 30, 10, 12, 12, 12, 12, 14, 14, 10, 12, 12, 50]);
   }
 
   // 15–16 — Chỉ số
   if (R.metrics) {
-    const a = [["Năm", "Phân khúc", "Trước lọc: số dòng", "Trước lọc: trị giá (USD)", "Trước lọc: lượng (tấn)", "Trước lọc: giá BQ (USD/tấn)", "Sau lọc: số dòng", "Sau lọc: trị giá (USD)", "Sau lọc: lượng (tấn)", "Sau lọc: giá BQ (USD/tấn)", "Sau lọc: trung vị", "Sau lọc: P25", "Sau lọc: P75", "Tỷ trọng lượng", "Dòng bị loại"]];
-    years.forEach((yr) => {
-      const Y = R.metrics.years[yr];
-      [...Y.rows, Y.total].forEach((r) => a.push([yr, r.segment, r.before.count, r2(r.before.value, 2), r2(r.before.qty, 3), r2(r.before.avgPrice, 2), r.after.count, r2(r.after.value, 2), r2(r.after.qty, 3), r2(r.after.avgPrice, 2), r2(r.after.median, 2), r2(r.after.p25, 2), r2(r.after.p75, 2), r2(r.qtyShare, 4), r.excluded]));
-    });
-    a.push([]); a.push([`Quy tắc loại giá trị ngoại lai: ${ruleLabel(R.metrics.rule)}`]);
-    a.push(["Năm", "Lý do loại", "Số dòng"]);
-    years.forEach((yr) => Object.entries(R.metrics.years[yr].reasons).forEach(([k, v]) => a.push([yr, k, v])));
-    a.push([]); a.push(["Độ nhạy theo quy tắc (dòng trong phạm vi sản phẩm)", "", "", ""]);
-    a.push(["Năm", "Quy tắc", "Dòng bị loại", "Giá BQ còn lại (USD/tấn)"]);
-    years.forEach((yr) => Object.entries(R.metrics.years[yr].sensitivity || {}).forEach(([k, v]) => a.push([yr, ruleLabel(k), v.excluded, r2(v.avgPrice, 2)])));
-    addSheet(wb, used, "15_Chỉ số phân khúc", a, [8, 30, 12, 16, 14, 14, 12, 16, 14, 14, 12, 12, 12, 10, 10]);
-    const p = [["Phân khúc", ...years.flatMap((yr) => [`${YL[yr]} – Lượng (tấn)`, `${YL[yr]} – Trị giá (USD)`, `${YL[yr]} – Giá BQ (USD/tấn)`])]];
-    R.metrics.segments.forEach((seg) => p.push([seg, ...years.flatMap((yr) => { const v = R.metrics.pivot[seg][yr]; return v ? [r2(v.qty, 2), r2(v.value, 0), r2(v.avgPrice, 2)] : [null, null, null]; })]));
+    const M = R.metrics, mp = !!M.multiProduct;
+    const a = [["Năm", ...(mp ? ["Sản phẩm mục tiêu"] : []), "Phân khúc", "Số dòng Clean", "Trị giá (USD)", "Dòng có lượng tấn", "Lượng (tấn)", "Tỷ trọng lượng", "Dòng có cờ", "  ngoại lai IQR", "  giá/tấn phi lý", "Lượng của dòng có cờ (tấn)", "Dòng tính giá", "Giá BQ (USD/tấn)", "Trung vị", "P25", "P75", "Thấp nhất", "Cao nhất", "Giá BQ nếu tính cả dòng có cờ"]];
+    const push = (yr, r) => a.push([YL[yr], ...(mp ? [r.product] : []), r.segment, r.rows, r2(r.value, 2), r.tonRows, r2(r.qty, 3), r2(r.qtyShare, 4), r.flaggedRows, r.flagIqr, r.flagInsane, r2(r.flaggedQty, 3), r.price.count, r2(r.price.avgPrice, 2), r2(r.price.median, 2), r2(r.price.p25, 2), r2(r.price.p75, 2), r2(r.price.min, 2), r2(r.price.max, 2), r2(r.priceAll.avgPrice, 2)]);
+    years.forEach((yr) => { const Y = M.years[yr]; Y.rows.forEach((r) => push(yr, r)); (Y.productTotals || []).forEach((r) => push(yr, r)); push(yr, Y.total); });
+    a.push([]);
+    a.push([M.includeFlagged ? "Giá tính trên MỌI dòng Clean có giá (kể cả dòng có cờ)." : "Giá tính trên dòng Clean có giá, KHÔNG gồm dòng có cờ (ngoại lai IQR, giá/tấn phi lý). Số dòng, trị giá, lượng gồm mọi dòng Clean."]);
+    a.push(["Giá bình quân = Σ Trị giá / Σ Lượng (tấn) — bình quân gia quyền theo khối lượng. Lượng chỉ tính dòng quy đổi được về tấn (Unit (final) = TNE)."]);
+    addSheet(wb, used, "15_Chỉ số phân khúc", a, [8, ...(mp ? [22] : []), 30, 12, 16, 12, 14, 10, 10, 10, 10, 14, 10, 14, 12, 12, 12, 12, 12, 16]);
+    const p = [[mp ? "Sản phẩm › Phân khúc" : "Phân khúc", ...years.flatMap((yr) => [`${YL[yr]} – Lượng (tấn)`, `${YL[yr]} – Trị giá (USD)`, `${YL[yr]} – Giá BQ (USD/tấn)`])]];
+    M.segments.forEach((sg) => p.push([sg.key, ...years.flatMap((yr) => { const v = M.pivot[sg.key][yr]; return v ? [r2(v.qty, 2), r2(v.value, 0), r2(v.avgPrice, 2)] : [null, null, null]; })]));
     if (partialYears.length) { p.push([]); p.push([`Lưu ý: ${partialYears.map((y) => YL[y.year]).join(", ")} chưa đủ 12 tháng — tổng lượng/trị giá không so sánh trực tiếp với năm đủ.`]); }
-    addSheet(wb, used, "16_Tổng hợp nhiều năm", p, [32, ...years.flatMap(() => [18, 18, 18])]);
+    addSheet(wb, used, "16_Tổng hợp nhiều năm", p, [36, ...years.flatMap(() => [18, 18, 18])]);
   }
 
   // 17 — Từ điển cột
@@ -253,10 +309,13 @@ export function buildAuditWorkbook(engine) {
     if (engine.profile.intent) cf.push(["Ý đồ phân khúc", engine.profile.intent]);
     cf.push(["Nguồn hồ sơ", engine.profile.origin === "library" ? "Thư viện chung" : engine.profile.origin === "local" ? "Lưu trên máy người dùng" : engine.profile.origin === "new" ? "Hồ sơ mới (chưa lưu)" : "File"]);
   }
+  if ((S.targetProducts || []).length) {
+    cf.push([]); cf.push(["Sản phẩm mục tiêu", "Từ khóa nhận diện (bước 4)", "Từ khóa loại trừ (bước 9, Q2)"]);
+    (S.targetProducts || []).forEach((tp) => cf.push([tp.name, tp.include.join("; "), tp.exclude.join("; ")]));
+  }
   if (engine.refs.keywords) {
     cf.push([]); cf.push(["Bộ phân khúc", "Từ khóa", "Loại trừ riêng"]);
     engine.refs.keywords.segments.forEach((sg) => cf.push([sg.name, sg.include.join("; "), sg.exclude.join("; ")]));
-    if (engine.refs.keywords.exclusions?.length) cf.push(["LOẠI TRỪ (ngoài phạm vi)", engine.refs.keywords.exclusions.join("; "), ""]);
   }
   cf.push([]); cf.push(["Ánh xạ cột", ...years]);
   SCHEMA_FIELDS.forEach((f) => cf.push([f.label, ...years.map((yr) => engine.schema.perYear[yr]?.[f.key] || "—")]));
@@ -272,21 +331,22 @@ export function buildAuditWorkbook(engine) {
 }
 
 const SETTING_LABELS = {
-  projectName: "Tên dự án", valueTolerance: "Ngưỡng lệch giá trị (bước 7)", unitFactors: "Hệ số đơn vị do người dùng nhập (bước 6)",
-  inferPackageWeight: "Suy luận khối lượng bao bì từ mô tả (bước 6)", priceSanityCheck: "Đánh dấu giá/tấn phi lý – nghi sai đơn vị (bước 6)",
-  priceBandMin: "Giá hợp lý tối thiểu USD/t (bước 6; 0 = tự động)", priceBandMax: "Giá hợp lý tối đa USD/t (bước 6; 0 = tự động)",
-  keywordFields: "Trường dùng để khớp từ khóa (bước 11)", segmentBasis: "Cách xác định phân khúc (bước 11)", supplierGroupByCountry: "Nhóm doanh nghiệp bán theo cả nước xuất xứ (bước 4)",
-  fuzzyEnabled: "Gộp gần đúng ký tự (bước 4)", fuzzyThreshold: "Ngưỡng giống nhau tối thiểu (bước 4)", customPlaceholders: "Placeholder bổ sung (bước 4)",
-  nameCase: "Kiểu chữ tên chuẩn hóa (bước 4)", detectCrossSource: "Phát hiện trùng giữa các nguồn (bước 7)", topThreshold: "Ngưỡng Top (bước 8)",
-  rankingMetric: "Tiêu chí xếp hạng (bước 8)", excludeCrossSourceDup: "Loại dòng trùng nguồn khỏi xếp hạng/chỉ số (bước 8, 12, 13)",
-  industryApplyScope: "Phạm vi gán ngành (bước 9)", keywordMatchMode: "Chế độ khớp từ khóa (bước 11)", iqrMinN: "Số giá tối thiểu mỗi nhóm IQR (bước 12)",
-  iqrMultiplier: "Hệ số k của IQR (bước 12)", iqrLog: "Tính IQR trên logarit của giá (bước 12)", outlierRule: "Quy tắc loại giá trị ngoại lai (bước 13)",
-  excludeDuplicates: "Loại dòng trùng lặp hoàn toàn (bước 12–13)", headerLanguage: "Ngôn ngữ tiêu đề cột khi xuất", exportAfterSheet: "Xuất thêm trang tính 'Sau lọc'",
-  exportAllOriginalColumns: "Giữ mọi cột gốc trong tệp chi tiết",
+  projectName: "Tên dự án",
+  supplierGroupByCountry: "Nhóm doanh nghiệp bán theo cả nước xuất xứ (bước 5)", fuzzyEnabled: "Gộp gần đúng ký tự (bước 5)", fuzzyThreshold: "Ngưỡng giống nhau tối thiểu (bước 5)",
+  customPlaceholders: "Placeholder bổ sung (bước 5)", nameCase: "Kiểu chữ tên chuẩn hóa (bước 5)",
+  unitFactors: "Hệ số đơn vị do người dùng nhập (bước 7)", priceSanityCheck: "Gắn cờ giá/tấn phi lý – nghi sai đơn vị (bước 9, trên Clean)",
+  priceBandFactor: "Hệ số khoảng giá k: giá tham chiếu ÷ k đến × k (bước 9; 2–31)",
+  valueToleranceMode: "Cách đặt ngưỡng lệch giá trị (bước 8: tự động theo phân bố / cố định)", valueTolerance: "Ngưỡng lệch cố định (bước 8; khi chọn cố định hoặc không đủ dữ liệu)",
+  targetProducts: "Sản phẩm mục tiêu: từ khóa nhận diện (bước 4, Q0) & loại trừ riêng (bước 9, Q2)",
+  sourcePriority: "Thứ tự ưu tiên nguồn do người dùng đặt (bước 9, Q4)", q4IgnoreColumns: "Cột gốc bỏ qua khi so trùng (bước 9, Q4)",
+  topThreshold: "Ngưỡng Top (bước 10)", rankingMetric: "Tiêu chí xếp hạng (bước 10)", industryApplyScope: "Phạm vi gán ngành (bước 11)",
+  keywordMatchMode: "Chế độ khớp từ khóa (bước 13)", keywordFields: "Trường dùng để khớp từ khóa (bước 13)", segmentBasis: "Cách xác định phân khúc (bước 13)",
+  iqrMinN: "Số giá tối thiểu mỗi nhóm IQR (bước 14)", iqrMultiplier: "Hệ số k của IQR (bước 14)", iqrLog: "Tính IQR trên logarit của giá (bước 14)",
+  priceStatsIncludeFlagged: "Tính giá trên cả dòng có cờ (bước 15)",
+  headerLanguage: "Ngôn ngữ tiêu đề cột khi xuất", exportFullSheet: "Kèm trang tính Full trong tệp chi tiết", exportAllOriginalColumns: "Giữ mọi cột gốc trong tệp chi tiết",
 };
 function fmtSetting(v) { if (typeof v === "boolean") return v ? LABELS.YES : LABELS.NO; if (v && typeof v === "object") return JSON.stringify(v); return v; }
 function stepLabel(id) { const s = STEPS.find((x) => x.id === id); return s ? `${s.no}. ${s.label}` : id; }
-export function ruleLabel(r) { return r === "IQR" ? "Loại mọi giá trị ngoại lai IQR" : r === "OR" ? "Loại khi lệch giá trị HOẶC giá trị ngoại lai IQR" : "Chỉ loại khi VỪA lệch giá trị VỪA giá trị ngoại lai IQR"; }
 
 function variantRows(engine) {
   const a = [["Loại", "Mã nhóm doanh nghiệp", "Tên chuẩn hóa hiện tại", "Tên gốc (biến thể)", "Quốc gia", "Số dòng", "Trị giá (USD)", "Độ tin cậy", "Trạng thái rà soát", "Cờ rủi ro", "Tên chuẩn hóa (sửa)"]];
@@ -306,54 +366,68 @@ export function buildEntityReviewWorkbook(engine) {
     ["2. Nếu một biến thể bị gộp SAI: điền tên đúng vào cột \"Tên chuẩn hóa (sửa)\" (tên mới ⇒ tách thành doanh nghiệp riêng)."],
     ["3. Nếu hai nhóm khác nhau thực ra là một doanh nghiệp: điền CÙNG một tên vào \"Tên chuẩn hóa (sửa)\" cho các biến thể của cả hai nhóm."],
     ["4. Nếu tên thực chất là \"không xác định\" (đại lý, ngân hàng, TO ORDER…): điền #LOAI."],
-    ["5. Lưu file, quay lại bước 4 → \"Tải từ điển doanh nghiệp\" → chạy lại bước 4. Chỉ các dòng có điền \"Tên chuẩn hóa (sửa)\" mới được dùng."],
+    ["5. Lưu file, quay lại bước 5 → \"Tải từ điển doanh nghiệp\" → chạy lại bước 5. Chỉ các dòng có điền \"Tên chuẩn hóa (sửa)\" mới được dùng."],
     ["6. Có thể giữ tệp này để dùng lại cho các dự án/các lần cập nhật dữ liệu sau."],
   ], [140]);
   return { filename: `${safeFileName(engine.settings.projectName)}_RaSoat_TenDN_${today()}.xlsx`, buffer: writeBook(wb) };
 }
 
-/* ═════════ DỮ LIỆU CHI TIẾT TỪNG NĂM ═════════ */
+/* ═════════ DỮ LIỆU CHI TIẾT TỪNG NĂM — SHEET FULL & CLEAN ═════════
+   Full: mọi dòng; mọi cột gốc + cột tính toán (bỏ cột xếp hạng và Hệ số quy đổi) + 4 cột (final) ở cuối.
+   Clean: dòng Giữ lại sau lọc = Có; cột rút gọn theo thiết kế (CLEAN_RAW_FIELDS + cột gốc chưa ánh xạ + CLEAN_COMPUTED). */
+export function detailLayout(engine, y) {
+  const S = engine.settings, lang = S.headerLanguage;
+  const multi = !!engine.results.filter?.multiProduct;
+  const mappedIdx = SCHEMA_FIELDS.map((f) => y.map[f.key]).filter((j) => j >= 0);
+  const extraIdx = S.exportAllOriginalColumns ? y.headers.map((h, j) => j).filter((j) => !mappedIdx.includes(j)) : [];
+  const has = (k) => k === "_Source_File" || k === "_Source_Sheet" || k === "_Source_Row" || !!y.cols[k];
+  const scoped = !!engine.results.identify?.active; // đã khai sản phẩm ⇒ có cột Sản phẩm nhận diện (bước 4) và Ghi chú phạm vi (Q2)
+  const fullComp = DETAIL_COMPUTED_ORDER.filter((k) => !FULL_DROP.has(k) && (k !== "Target_Product" || multi) && ((k !== "Product_Identified" && k !== "Scope_Note") || scoped) && has(k));
+  const multiSrc = (y.srcNames?.length || 0) > 1;
+  const cleanComp = CLEAN_COMPUTED.filter((k) => (k !== "Target_Product" || multi) && ((k !== "_Source_File" && k !== "_Source_Sheet") || multiSrc) && has(k));
+  const cleanRaw = [...CLEAN_RAW_FIELDS.map((f) => ({ j: y.map[f], field: f })).filter((x) => x.j >= 0), ...extraIdx.map((j) => ({ j, field: null }))];
+  return {
+    full: { raw: [...mappedIdx, ...extraIdx].map((j) => ({ j, field: null })), comp: fullComp },
+    clean: { raw: cleanRaw, comp: cleanComp },
+    label: (k) => headerLabel(k, lang),
+  };
+}
+
 export function buildDetailWorkbook(engine, year) {
   const y = engine.years.find((x) => x.year === year);
   if (!y) throw new Error("Không có năm " + year);
-  const S = engine.settings, lang = S.headerLanguage;
-  const mappedHeaders = SCHEMA_FIELDS.map((f) => (y.map[f.key] >= 0 ? y.headers[y.map[f.key]] : null)).filter(Boolean);
-  const origIdx = [];
-  mappedHeaders.forEach((h) => origIdx.push(y.headers.indexOf(h)));
-  if (S.exportAllOriginalColumns) y.headers.forEach((h, j) => { if (!origIdx.includes(j)) origIdx.push(j); });
-  const comp = DETAIL_COMPUTED_ORDER.filter((k) => k === "_Source_File" || k === "_Source_Sheet" || k === "_Source_Row" || y.cols[k]);
-  const header = [...origIdx.map((j) => y.headers[j]), ...comp.map((k) => headerLabel(k, lang))];
+  const S = engine.settings;
+  const L = detailLayout(engine, y);
   const cell = (k, i) => {
     if (k === "_Source_File") return y.srcNames[y.srcIdx[i]].file;
     if (k === "_Source_Sheet") return y.srcNames[y.srcIdx[i]].sheet;
     if (k === "_Source_Row") return y.rowNum[i];
-    const c = y.cols[k];
-    const v = c[i];
+    const v = y.cols[k][i];
     if (typeof v === "number") return Number.isFinite(v) ? v : null;
     if (v instanceof Date) return v.toISOString().slice(0, 10);
     return v === "" ? null : v;
   };
-  const buildRows = (filter) => {
+  const hsDigits = (v) => { if (v === null || v === undefined || v === "") return null; const d = String(v).replace(/\D/g, ""); return d || null; };
+  const build = (lay, filter) => {
+    const header = [...lay.raw.map((x) => y.headers[x.j]), ...lay.comp.map(L.label)];
     const aoa = [header];
     for (let i = 0; i < y.n; i++) {
       if (filter && !filter(i)) continue;
       const r = y.rows[i];
       const out = new Array(header.length);
-      for (let j = 0; j < origIdx.length; j++) out[j] = r[origIdx[j]];
-      for (let j = 0; j < comp.length; j++) out[origIdx.length + j] = cell(comp[j], i);
+      for (let j = 0; j < lay.raw.length; j++) { const x = lay.raw[j]; out[j] = x.field === "hsCode" ? hsDigits(r[x.j]) : r[x.j]; }
+      for (let j = 0; j < lay.comp.length; j++) out[lay.raw.length + j] = cell(lay.comp[j], i);
       aoa.push(out);
     }
     return aoa;
   };
   const wb = XLSX.utils.book_new(); const used = new Set();
-  const widths = header.map((h) => Math.min(40, Math.max(10, String(h).length + 2)));
+  const widths = (aoa) => aoa[0].map((h) => Math.min(40, Math.max(10, String(h).length + 2)));
   const MAX = 1048000;
-  const all = buildRows(null);
-  splitAppend(wb, used, `${year}_Chi tiết`, all, widths, MAX);
-  if (S.exportAfterSheet && y.cols.Final_Included) {
-    const after = buildRows((i) => y.cols.Final_Included[i] === LABELS.YES);
-    splitAppend(wb, used, `${year}_Sau lọc`, after, widths, MAX);
-  }
+  const FI = y.cols.Final_Included;
+  if (S.exportFullSheet !== false) { const full = build(L.full, null); splitAppend(wb, used, `${year}_Full`, full, widths(full), MAX); }
+  const clean = build(L.clean, FI ? (i) => FI[i] === LABELS.YES : null);
+  splitAppend(wb, used, `${year}_Clean`, clean, widths(clean), MAX);
   return { filename: `${safeFileName(S.projectName)}_ChemSeg_ChiTiet_${year}_${today()}.xlsx`, buffer: writeBook(wb) };
 }
 function splitAppend(wb, used, name, aoa, widths, max) {
@@ -408,7 +482,7 @@ export function buildResearchWorkbook(engine, kind) {
   return { filename: `${safeFileName(S.projectName)}_${K.file}_${Math.round(engine.rankings.threshold * 100)}pct_${today()}.xlsx`, buffer: writeBook(wb) };
 }
 
-/** Danh sách DN mua cần nghiên cứu ngành — gộp mọi năm, mỗi DN một dòng (điền 2 cột cuối rồi tải lại ở bước 9). */
+/** Danh sách DN mua cần nghiên cứu ngành — gộp mọi năm, mỗi DN một dòng (điền 2 cột cuối rồi tải lại ở bước 11). */
 export function buildResearchMasterWorkbook(engine) {
   if (!engine.rankings) throw new Error("Chưa có kết quả xếp hạng.");
   const S = engine.settings, en = S.headerLanguage === "en";
@@ -438,7 +512,7 @@ export function buildResearchMasterWorkbook(engine) {
     ["CÁCH DÙNG"], ["1. Mỗi dòng là một doanh nghiệp mua thuộc Top (toàn cầu hoặc Việt Nam) ở ít nhất một năm — chỉ cần nghiên cứu một LẦN cho mọi năm."],
     ["2. Điền cột \"Ngành\" và \"Phân khúc ngành\". \"Phân khúc ngành\" nên trùng tên với cột phân khúc trong bộ từ khóa để dùng làm phương án dự phòng khi phân loại."],
     ["3. doanh nghiệp đã có ngành từ Industry Master trước đó được điền sẵn — chỉ cần bổ sung ô trống."],
-    ["4. Lưu tệp và tải lên ở bước 9 \"Gán ngành\". Có thể tải nhiều file; tệp tải sau ghi đè thông tin trùng."],
+    ["4. Lưu tệp và tải lên ở bước 11 \"Gán ngành\". Có thể tải nhiều file; tệp tải sau ghi đè thông tin trùng."],
   ], [140]);
   return { filename: `${safeFileName(S.projectName)}_DN_Can_Nghien_Cuu_Nganh_${today()}.xlsx`, buffer: writeBook(wb) };
 }
@@ -460,7 +534,7 @@ export function buildTemplate(kind) {
       ["• Không phân biệt hoa/thường, có dấu/không dấu. Mặc định khớp theo TỪ NGUYÊN VẸN: \"UREA\" không khớp \"THIOUREA\"."],
       ["• Thêm * ở cuối để khớp tiền tố: \"GALVANIZ*\" khớp GALVANIZING, GALVANIZED…"],
       ["• Thêm - ở đầu để tạo từ khóa loại trừ riêng của phân khúc: \"-FEED GRADE\" trong cột Phân bón ⇒ mô tả có FEED GRADE không được xếp vào Phân bón."],
-      ["• Cột tên \"LOẠI TRỪ\" (hoặc NGOÀI PHẠM VI / EXCLUDE): mô tả chứa các từ này bị gắn \"Ngoài phạm vi sản phẩm\" và bị loại khỏi chỉ số giá."],
+      ["• Cột tên \"LOẠI TRỪ\" (hoặc NGOÀI PHẠM VI / EXCLUDE): các từ này được thêm vào từ khóa loại trừ của mọi sản phẩm mục tiêu ở bước 9 (Lọc dữ liệu) — cần khai sản phẩm ở bước 4 trước; mô tả chứa các từ này bị loại khỏi Clean theo quy tắc Q2."],
       ["• Một mô tả khớp nhiều phân khúc ⇒ chọn phân khúc có NHIỀU từ khóa khớp nhất; hòa ⇒ chọn từ khóa dài/cụ thể hơn; hòa nữa ⇒ theo thứ tự cột (đánh dấu cần rà soát)."],
       ["• Cột STT/No/# bị bỏ qua."],
     ], [150]);
@@ -491,7 +565,7 @@ export function buildTemplate(kind) {
       ["• Bắt buộc: Tên gốc + Tên chuẩn hóa (sửa). Loại (doanh nghiệp mua/doanh nghiệp bán) và Quốc gia là tùy chọn (bỏ trống = áp dụng cho mọi trường hợp)."],
       ["• Các biến thể có cùng \"Tên chuẩn hóa (sửa)\" sẽ được gộp thành một doanh nghiệp, độ tin cậy = Đã xác nhận."],
       ["• Điền #LOAI để coi tên đó là không xác định (ví dụ: hãng tàu, forwarder, ngân hàng)."],
-      ["• Cách nhanh nhất: xuất tệp \"Rà soát tên doanh nghiệp\" ở bước 4, điền cột cuối, tải lại."],
+      ["• Cách nhanh nhất: xuất tệp \"Rà soát tên doanh nghiệp\" ở bước 5, điền cột cuối, tải lại."],
     ], [150]);
     return { filename: "Mau_Tu_Dien_DN.xlsx", buffer: writeBook(wb) };
   }
@@ -503,7 +577,7 @@ export function buildTemplate(kind) {
       ["• Không giới hạn số năm. Nên có cột Ngày để công cụ nhận biết năm chưa đủ 12 tháng (ví dụ: 2026 chỉ có T1–T10)."],
       ["• Dòng tiêu đề có thể không nằm ở dòng 1 — công cụ tự dò."],
       ["• Bắt buộc 9 trường: Mô tả hàng hóa, Nhà cung cấp, Người mua, Nước xuất xứ, Nước nhập khẩu, Đơn giá, Trị giá, Lượng, Đơn vị tính."],
-      ["• Tùy chọn: Nguồn dữ liệu (để phát hiện trùng giữa các nguồn), Mã HS, Ngày."],
+      ["• Tùy chọn: Nguồn dữ liệu (để loại dòng trùng giữa các nguồn — quy tắc Q4), Mã HS, Ngày."],
     ], [150]);
     return { filename: "Mau_Du_Lieu_Dau_Vao.xlsx", buffer: writeBook(wb) };
   }
@@ -526,7 +600,7 @@ export function importProject(engine, buffer) {
   return { ok: true, profile: p, ...r };
 }
 
-/** Xuất bộ phân khúc hiện tại ra Excel (định dạng ma trận — tải lại được ở bước 10). */
+/** Xuất bộ phân khúc hiện tại ra Excel (định dạng ma trận — tải lại được ở bước 12). */
 export function buildKeywordWorkbook(engine, def) {
   const kw = def || engine.getKeywords();
   if (!kw || !kw.segments?.length) throw new Error("Chưa có bộ phân khúc để xuất.");
@@ -541,7 +615,7 @@ export function buildKeywordWorkbook(engine, def) {
   return { filename: `BoTuKhoa_${safeFileName(name).slice(0, 50)}_${today()}.xlsx`, buffer: writeBook(wb) };
 }
 
-/* ═════════ TỆP RÀ SOÁT DỮ LIỆU SAU XỬ LÝ (bước 15) ═════════ */
+/* ═════════ TỆP RÀ SOÁT DỮ LIỆU SAU XỬ LÝ (bước 17) ═════════ */
 export function buildDataReviewWorkbook(engine) {
   if (!engine.years.length) throw new Error("Chưa có dữ liệu.");
   const wb = XLSX.utils.book_new(); const used = new Set();
@@ -551,13 +625,13 @@ export function buildDataReviewWorkbook(engine) {
   const guide = [
     ["TỆP RÀ SOÁT DỮ LIỆU SAU XỬ LÝ — ChemSeg Analyst · The Blue Ocean"],
     ["Dự án", engine.settings.projectName], ["Ngày xuất", today()],
-    ["Tổng số dòng", R.totalRows], ["Đang bị loại khỏi chỉ số giá (Giữ lại sau lọc = Không)", R.finalExcluded.rows],
+    ["Tổng số dòng (Full)", R.totalRows], ["Dòng Clean (Giữ lại sau lọc = Có)", R.kept.rows], ["Đã loại khỏi Clean (Giữ lại sau lọc = Không)", R.finalExcluded.rows],
     [],
     ["BA MỨC XỬ LÝ"], ...Object.values(REVIEW_TIERS).map((t) => [t.label, t.desc]),
     [],
     ["CÁCH DÙNG TỆP NÀY"], ...REVIEW_STEPS.map((x, i) => [`${i + 1}.`, x]),
     [],
-    ["CÁC TRƯỜNG HỢP CẦN RÀ SOÁT", "Mức xử lý", "Công cụ xử lý thế nào", "Cách lọc trong tệp dữ liệu chi tiết", "Cột cần đối chiếu", "Việc cần làm", "Số dòng", "Trị giá (USD)", "Trang tính"],
+    ["CÁC TRƯỜNG HỢP CẦN RÀ SOÁT", "Mức xử lý", "Công cụ xử lý thế nào", "Cách lọc trong tệp dữ liệu chi tiết (sheet Full)", "Cột cần đối chiếu", "Việc cần làm", "Số dòng", "Trị giá (USD)", "Trang tính"],
     ...REVIEW_CASES.map((k) => [`${k.id} · ${k.title}`, REVIEW_TIERS[k.tier].label, REVIEW_MODE[k.mode], k.filter, k.check, k.action, st[k.id].rows, r2(st[k.id].value, 0), st[k.id].rows ? sheetName(k) : "—"]),
   ];
   addSheet(wb, used, "00_Hướng dẫn", guide, [44, 30, 22, 46, 46, 70, 10, 16, 22]);

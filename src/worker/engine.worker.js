@@ -34,7 +34,7 @@ const API = {
   skipStep: ({ id }) => { engine.skipStep(id); return engine.getState(); },
   runAll: () => { const r = engine.runAll(); return { run: r, state: engine.getState() }; },
   updateSettings: ({ partial }) => { const r = engine.updateSettings(partial); return { ...r, state: engine.getState() }; },
-  loadKeywords: ({ buffer, name }) => { const r = engine.loadKeywords(buffer, name); return { summary: { segments: r.segments.length, conflicts: r.conflicts.length, exclusions: r.exclusions.length, warnings: r.warnings }, state: engine.getState() }; },
+  loadKeywords: ({ buffer, name }) => { const r = engine.loadKeywords(buffer, name); return { summary: { segments: r.segments.length, conflicts: r.conflicts.length, exclusions: r.movedExclusions || 0, warnings: r.warnings }, state: engine.getState() }; },
   clearKeywords: () => { engine.clearKeywords(); return engine.getState(); },
   loadIndustry: ({ buffer, name }) => { const r = engine.loadIndustry(buffer, name); return { summary: r, state: engine.getState() }; },
   clearIndustry: () => { engine.clearIndustry(); return engine.getState(); },
@@ -50,6 +50,9 @@ const API = {
   exportResearchMaster: () => fileOut(X.buildResearchMasterWorkbook(engine)),
   exportEntityReview: () => fileOut(X.buildEntityReviewWorkbook(engine)),
   getReview: () => computeReview(engine),
+  getFilterInfo: () => engine.getFilterInfo(),
+  previewIdentify: ({ def } = {}) => engine.previewIdentify(def),
+  previewExclusions: ({ def } = {}) => engine.previewExclusions(def),
   exportDataReview: () => fileOut(X.buildDataReviewWorkbook(engine)),
   exportTemplate: ({ kind }) => fileOut(X.buildTemplate(kind)),
   // hồ sơ sản phẩm
@@ -60,7 +63,7 @@ const API = {
   markProfileSaved: ({ profile }) => { engine.markProfileSaved(profile); return engine.getState(); },
   // bộ phân khúc
   getKeywords: () => engine.getKeywords(),
-  setKeywords: ({ def, label }) => { const kw = engine.setKeywords(def, label); return { summary: { segments: kw.segments.length, conflicts: kw.conflicts, warnings: kw.warnings }, state: engine.getState() }; },
+  setKeywords: ({ def, label }) => { const kw = engine.setKeywords(def, label); return { summary: { segments: kw.segments.length, conflicts: kw.conflicts, warnings: kw.warnings, exclusions: kw.movedExclusions || 0 }, state: engine.getState() }; },
   previewKeywords: ({ def, opts }) => engine.previewKeywords(def, opts),
   testKeywords: ({ def, text }) => testKeywords(def, text, engine.settings.keywordMatchMode),
   exportKeywords: ({ def } = {}) => fileOut(X.buildKeywordWorkbook(engine, def)),

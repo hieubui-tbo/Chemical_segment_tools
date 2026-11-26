@@ -7,7 +7,7 @@ import { n, pct, usd } from "../ui/format.js";
 
 const XLS = ".xlsx,.xls,.xlsb,.csv";
 
-/* ═════════ BƯỚC 4 — CHUẨN HÓA DOANH NGHIỆP (đầu giai đoạn làm sạch) ═════════ */
+/* ═════════ BƯỚC 5 — CHUẨN HÓA DOANH NGHIỆP (đầu giai đoạn làm sạch) ═════════ */
 export function EntityStep() {
   const { state, run, uploadTo, download, query, stepState } = useApp();
   const S = state?.settings || {};
@@ -118,7 +118,7 @@ export function EntityStep() {
   );
 }
 
-/* ═════════ BƯỚC 8 — XẾP HẠNG TOP ═════════ */
+/* ═════════ BƯỚC 10 — XẾP HẠNG TOP ═════════ */
 export function RankingStep() {
   const { state, run, query, download, stepState, yLabel } = useApp();
   const S = state?.settings || {};
@@ -151,11 +151,10 @@ export function RankingStep() {
           <Field label="Tiêu chí xếp hạng" hint="Khối lượng giúp đưa vào các nguồn vận đơn không có trị giá.">
             <Seg value={S.rankingMetric} onChange={(v) => upd({ rankingMetric: v })} options={[{ value: "value", label: "Trị giá (USD)" }, { value: "volume", label: "Khối lượng (tấn)" }]} />
           </Field>
-          <Field label="Giao dịch trùng giữa các nguồn"><Toggle checked={S.excludeCrossSourceDup} onChange={(v) => upd({ excludeCrossSourceDup: v })} color="var(--phase-C)" label="Không cộng dòng nghi trùng" /></Field>
           <Field label="Tên dự án (dùng đặt tên file)"><input className="input" defaultValue={S.projectName} onBlur={(e) => e.target.value !== S.projectName && upd({ projectName: e.target.value || "ChemSeg" })} /></Field>
         </div>
       </Card>
-      <RunBar id="ranking" label="Chạy xếp hạng" note={`Top ${Math.round(thr * 100)}% theo ${S.rankingMetric === "volume" ? "khối lượng" : "trị giá"}, từng năm và cả giai đoạn, nhiều phạm vi.`} />
+      <RunBar id="ranking" label="Chạy xếp hạng" note={`Top ${Math.round(thr * 100)}% theo ${S.rankingMetric === "volume" ? "khối lượng" : "trị giá"}, từng năm và cả giai đoạn, nhiều phạm vi — chỉ dòng Clean (bước 9).`} />
       {R && (
         <>
           <Tabs value={year} onChange={setYear} color="var(--phase-C)" tabs={[...years.map((y) => ({ value: y, label: yLabel(y) })), ...(R.period ? [{ value: PERIOD, label: `Cả giai đoạn ${state.period}` }] : [])]} />
@@ -181,7 +180,7 @@ export function RankingStep() {
               <Card title={`Biểu đồ Pareto — ${data.meta.label} — ${yearText}`} sub="Mỗi cột là một doanh nghiệp theo thứ tự giá trị giảm dần; đường đen là tỷ trọng lũy kế.">
                 <ParetoChart data={data.pareto} threshold={R.threshold} color="#D6336C" />
               </Card>
-              <Card title="Bảng xếp hạng" sub="Doanh nghiệp thuộc Top được tô đậm. Phân khúc ngành hiển thị sau khi áp dụng bước 9.">
+              <Card title="Bảng xếp hạng" sub="Doanh nghiệp thuộc Top được tô đậm. Phân khúc ngành hiển thị sau khi áp dụng bước 11.">
                 <Table maxHeight={560} rowClass={(r) => (r.top ? "" : "dim")} columns={[
                   { key: "rank", label: "#", num: true },
                   { key: "name", label: "Doanh nghiệp", className: "wrap", render: (r) => <div><b>{r.name}</b> <span className="muted small">{r.id}</span></div> },
@@ -199,7 +198,7 @@ export function RankingStep() {
             </>
           )}
           <Card title="Tải tệp nghiên cứu" sub="Mỗi file: mỗi năm một trang tính (kèm trang tính Cả giai đoạn khi có từ 2 năm), chỉ gồm doanh nghiệp thuộc Top, có sẵn cột Ngành / Phân khúc ngành để điền.">
-            <Callout kind="ok" title="Khuyến nghị:">dùng <b>Danh sách doanh nghiệp cần nghiên cứu ngành</b> — gộp mọi năm, mỗi doanh nghiệp một dòng ⇒ chỉ nghiên cứu một lần, rồi tải lại ở bước 9.</Callout>
+            <Callout kind="ok" title="Khuyến nghị:">dùng <b>Danh sách doanh nghiệp cần nghiên cứu ngành</b> — gộp mọi năm, mỗi doanh nghiệp một dòng ⇒ chỉ nghiên cứu một lần, rồi tải lại ở bước 11.</Callout>
             <div className="row">
               <Btn kind="primary" color="var(--phase-C)" icon={Factory} onClick={() => download("Tạo danh sách doanh nghiệp cần nghiên cứu", "exportResearchMaster")}>Danh sách doanh nghiệp cần nghiên cứu ngành</Btn>
               {[["P_ALL", "Nhập khẩu – Toàn cầu"], ["P_VN", "Nhập khẩu – Việt Nam"], ["P_CONT", "Nhập khẩu – Theo châu lục"], ["S_ALL", "Xuất khẩu – Toàn cầu"], ["S_VN", "Xuất khẩu – Vào Việt Nam"], ["S_CONT", "Xuất khẩu – Theo châu lục"]].map(([k, l]) => (
@@ -213,7 +212,7 @@ export function RankingStep() {
   );
 }
 
-/* ═════════ BƯỚC 9 — GÁN NGÀNH ═════════ */
+/* ═════════ BƯỚC 11 — GÁN NGÀNH ═════════ */
 export function IndustryStep() {
   const { state, run, uploadTo, download, stepState, yLabel } = useApp();
   const S = state?.settings || {};

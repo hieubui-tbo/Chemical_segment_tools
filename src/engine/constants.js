@@ -15,26 +15,29 @@ export const PHASES = [
 ];
 
 /**
- * 15 bước. Giai đoạn B làm sạch trước (tên doanh nghiệp → số liệu → đơn vị) rồi mới đối chiếu,
- * để phép đối chiếu giá trị và phát hiện trùng nguồn dùng số liệu đã đồng nhất (Lượng tấn, mã nhóm doanh nghiệp).
+ * 17 bước. Bước 4 nhận diện sản phẩm (Q0) trước khâu làm sạch; giai đoạn B làm sạch (tên doanh nghiệp → số liệu → đơn vị),
+ * đối chiếu, rồi lọc Full → Clean theo Q1–Q4 và kiểm tra giá/tấn trên Clean. Các bước phân tích (xếp hạng, phân loại,
+ * IQR, chỉ số) chỉ dùng dòng Clean.
  * optional: bước có thể bỏ qua.  noRun: bước không cần chạy (xem/tải kết quả).
  */
 export const STEPS = [
   { id: "upload",   no: 1,  phase: "A", label: "Tải dữ liệu",               short: "Tải dữ liệu" },
   { id: "schema",   no: 2,  phase: "A", label: "Ánh xạ cột",                short: "Ánh xạ cột" },
   { id: "quality",  no: 3,  phase: "A", label: "Kiểm tra chất lượng",       short: "Chất lượng" },
-  { id: "entity",   no: 4,  phase: "B", label: "Chuẩn hóa doanh nghiệp",    short: "Chuẩn hóa doanh nghiệp" },
-  { id: "backfill", no: 5,  phase: "B", label: "Bổ sung số liệu thiếu",     short: "Bổ sung số liệu" },
-  { id: "units",    no: 6,  phase: "B", label: "Quy đổi đơn vị về tấn",     short: "Quy đổi đơn vị" },
-  { id: "validate", no: 7,  phase: "B", label: "Đối chiếu giá trị",         short: "Đối chiếu giá trị" },
-  { id: "ranking",  no: 8,  phase: "C", label: "Xếp hạng nhóm doanh nghiệp Top", short: "Xếp hạng Top" },
-  { id: "industry", no: 9,  phase: "C", label: "Gán ngành (Industry Master)", short: "Gán ngành", optional: true },
-  { id: "keywords", no: 10, phase: "D", label: "Bộ từ khóa phân khúc",      short: "Bộ từ khóa", optional: true },
-  { id: "classify", no: 11, phase: "D", label: "Phân loại phân khúc",       short: "Phân loại" },
-  { id: "iqr",      no: 12, phase: "D", label: "Lọc giá trị ngoại lai IQR",          short: "Ngoại lai IQR" },
-  { id: "metrics",  no: 13, phase: "D", label: "Chỉ số phân khúc",          short: "Chỉ số phân khúc" },
-  { id: "export",   no: 14, phase: "E", label: "Xuất kết quả",              short: "Xuất kết quả", noRun: true },
-  { id: "review",   no: 15, phase: "E", label: "Rà soát dữ liệu sau xử lý", short: "Rà soát sau xử lý", noRun: true },
+  { id: "identify", no: 4,  phase: "A", label: "Nhận diện sản phẩm",        short: "Nhận diện sản phẩm" },
+  { id: "entity",   no: 5,  phase: "B", label: "Chuẩn hóa doanh nghiệp",    short: "Chuẩn hóa doanh nghiệp" },
+  { id: "backfill", no: 6,  phase: "B", label: "Bổ sung số liệu thiếu",     short: "Bổ sung số liệu" },
+  { id: "units",    no: 7,  phase: "B", label: "Quy đổi đơn vị về tấn",     short: "Quy đổi đơn vị" },
+  { id: "validate", no: 8,  phase: "B", label: "Đối chiếu giá trị",         short: "Đối chiếu giá trị" },
+  { id: "filter",   no: 9,  phase: "B", label: "Lọc dữ liệu (Full → Clean) và kiểm tra giá/tấn", short: "Lọc dữ liệu" },
+  { id: "ranking",  no: 10, phase: "C", label: "Xếp hạng nhóm doanh nghiệp Top", short: "Xếp hạng Top" },
+  { id: "industry", no: 11, phase: "C", label: "Gán ngành (Industry Master)", short: "Gán ngành", optional: true },
+  { id: "keywords", no: 12, phase: "D", label: "Bộ từ khóa phân khúc",      short: "Bộ từ khóa", optional: true },
+  { id: "classify", no: 13, phase: "D", label: "Phân loại phân khúc",       short: "Phân loại" },
+  { id: "iqr",      no: 14, phase: "D", label: "Lọc giá trị ngoại lai IQR",          short: "Ngoại lai IQR" },
+  { id: "metrics",  no: 15, phase: "D", label: "Chỉ số phân khúc",          short: "Chỉ số phân khúc" },
+  { id: "export",   no: 16, phase: "E", label: "Xuất kết quả",              short: "Xuất kết quả", noRun: true },
+  { id: "review",   no: 17, phase: "E", label: "Rà soát dữ liệu sau xử lý", short: "Rà soát sau xử lý", noRun: true },
 ];
 export const STEP_INDEX = Object.fromEntries(STEPS.map((s, i) => [s.id, i]));
 
@@ -70,66 +73,73 @@ export const REQUIRED_FIELDS = SCHEMA_FIELDS.filter((f) => !f.optional).map((f) 
 /** Cấu hình mặc định — mọi tham số logic đều điều chỉnh được trên giao diện. */
 export const DEFAULT_SETTINGS = {
   projectName: "Du_an",
-  // Bước 6
-  unitFactors: {},           // { "TON": 1, "LTR": 0.0012, ... } ghi đè theo đơn vị chuẩn hóa; null = loại
-  inferPackageWeight: true,  // suy luận khối lượng/bao từ mô tả khi đơn vị là bao, chai, kiện…
-  priceSanityCheck: true,    // đánh dấu giá/tấn phi lý (nghi sai đơn vị) và loại khỏi IQR/chỉ số
-  priceBandMin: 0,           // USD/tấn — khoảng giá hợp lý của sản phẩm do người nghiên cứu đặt; 0 = tự động (giá tham chiếu ÷ 50)
-  priceBandMax: 0,           // USD/tấn — 0 = tự động (giá tham chiếu × 2.000)
-  // Bước 4
+  // Bước 4 — Nhận diện sản phẩm (tên + từ khóa nhận diện) · bước 9 — Q2 (từ khóa loại trừ riêng của từng sản phẩm)
+  targetProducts: [],        // [{ name, include: [từ khóa nhận diện], exclude: [từ khóa loại trừ] }]
+  // Bước 5
   supplierGroupByCountry: false,
   fuzzyEnabled: true,
   fuzzyThreshold: 0.90,
   customPlaceholders: [],
   nameCase: "title",
-  // Bước 7
-  valueTolerance: 0.30,
-  detectCrossSource: true,   // phát hiện giao dịch trùng giữa các nguồn dữ liệu (cần ánh xạ cột Nguồn)
-  // Bước 8
+  // Bước 7 — chỉ quy đổi khi đơn vị là đơn vị khối lượng cụ thể (từ điển hoặc người dùng đặt hệ số), không suy luận từ mô tả
+  unitFactors: {},           // { "TON": 1, "LTR": 0.0012, ... } ghi đè theo đơn vị chuẩn hóa; null = không quy đổi
+  // Bước 8 (dùng cho quy tắc Q3 ở bước 9)
+  valueToleranceMode: "auto", // "auto" = ngưỡng lệch tính từ phân bố độ lệch của từng năm · "manual" = dùng valueTolerance cho mọi năm
+  valueTolerance: 0.05,       // ngưỡng cố định khi chọn "manual" (và khi dữ liệu quá ít để tự tính)
+  // Bước 9 — Lọc dữ liệu (Full → Clean) và kiểm tra giá/tấn
+  sourcePriority: [],        // thứ tự ưu tiên nguồn dữ liệu cho Q4 (nguồn chưa liệt kê xếp theo mặc định)
+  q4IgnoreColumns: [],       // cột gốc bỏ qua khi so trùng Q4 (mặc định so mọi cột gốc trừ cột Nguồn)
+  priceSanityCheck: true,    // gắn cờ giá/tấn phi lý (nghi sai đơn vị) trên Clean: dòng vẫn ở Clean, không dùng tính giá
+  priceBandFactor: 30,       // k: khoảng giá hợp lý = giá tham chiếu ÷ k đến × k (2 ≤ k ≤ 31)
+  // Bước 10
   topThreshold: 0.80,
   rankingMetric: "value",    // "value" (USD) | "volume" (tấn)
-  excludeCrossSourceDup: true,
-  // Bước 9
-  industryApplyScope: "all", // "all" | "top"
   // Bước 11
+  industryApplyScope: "all", // "all" | "top"
+  // Bước 13
   keywordMatchMode: "word",  // "word" | "substring"
-  keywordFields: "desc",     // "desc" (mô tả) | "desc_hs" (mô tả + mã HS — dùng được từ khóa dạng 3102*)
+  keywordFields: "desc",     // "desc" (mô tả) | "desc_hs" (mô tả + mã HS — dùng được từ khóa dạng 1111*)
   segmentBasis: "keyword_first", // "keyword_first" | "industry_first" | "keyword_only" | "industry_only"
-  // Bước 12
+  // Bước 14
   iqrMinN: 4,
   iqrMultiplier: 1.5,
   iqrLog: false,
-  // Bước 13
-  outlierRule: "AND",        // "AND" | "IQR" | "OR"
-  excludeDuplicates: false,
-  // Bước 14
+  // Bước 15
+  priceStatsIncludeFlagged: false, // false = dòng ngoại lai IQR / giá phi lý không dùng tính giá (vẫn cộng lượng & trị giá)
+  // Bước 16
   headerLanguage: "vi",      // "vi" | "en"
-  exportAfterSheet: true,
+  exportFullSheet: true,     // kèm trang tính Full (mọi dòng) bên cạnh Clean
   exportAllOriginalColumns: true,
 };
 
-/** Tham số nào thuộc bước nào — đổi tham số sẽ làm các bước từ đó trở đi cần chạy lại. */
+/** Tham số đã bỏ — hồ sơ cũ có các khóa này thì bỏ qua (khoảng giá thủ công và loại trừ chung được báo khi đọc hồ sơ). */
+export const LEGACY_SETTINGS = new Set(["inferPackageWeight", "detectCrossSource", "excludeCrossSourceDup", "outlierRule", "excludeDuplicates", "exportAfterSheet", "priceBandMin", "priceBandMax", "targetExclusions"]);
+
+/** Tham số nào thuộc bước nào — đổi tham số sẽ làm các bước từ đó trở đi cần chạy lại.
+ *  targetProducts: đổi tên/từ khóa nhận diện ⇒ từ bước 4; chỉ đổi từ khóa loại trừ ⇒ từ bước 9 (xử lý trong Engine.updateSettings). */
 export const SETTING_STEP = {
-  valueTolerance: "validate", detectCrossSource: "validate",
-  unitFactors: "units", inferPackageWeight: "units", priceSanityCheck: "units", priceBandMin: "units", priceBandMax: "units",
-  supplierGroupByCountry: "entity", fuzzyEnabled: "entity", fuzzyThreshold: "entity", customPlaceholders: "entity", nameCase: "entity", 
-  topThreshold: "ranking", rankingMetric: "ranking", excludeCrossSourceDup: "ranking",
+  targetProducts: "identify",
+  supplierGroupByCountry: "entity", fuzzyEnabled: "entity", fuzzyThreshold: "entity", customPlaceholders: "entity", nameCase: "entity",
+  unitFactors: "units",
+  valueTolerance: "validate", valueToleranceMode: "validate",
+  sourcePriority: "filter", q4IgnoreColumns: "filter", priceSanityCheck: "filter", priceBandFactor: "filter",
+  topThreshold: "ranking", rankingMetric: "ranking",
   industryApplyScope: "industry",
   keywordMatchMode: "classify", keywordFields: "classify", segmentBasis: "classify",
   iqrMinN: "iqr", iqrMultiplier: "iqr", iqrLog: "iqr",
-  outlierRule: "metrics", excludeDuplicates: "metrics",
-  headerLanguage: null, exportAfterSheet: null, exportAllOriginalColumns: null, projectName: null,
+  priceStatsIncludeFlagged: "metrics",
+  headerLanguage: null, exportFullSheet: null, exportAllOriginalColumns: null, projectName: null,
 };
 
 /** Thiết lập KHÔNG thuộc hồ sơ sản phẩm (tùy chọn hiển thị/xuất file của từng người). */
-export const NON_PROFILE_SETTINGS = new Set(["headerLanguage", "exportAfterSheet", "exportAllOriginalColumns"]);
+export const NON_PROFILE_SETTINGS = new Set(["headerLanguage", "exportFullSheet", "exportAllOriginalColumns"]);
 
-/** Cách xác định phân khúc cuối cùng (bước 11) — theo ý đồ phân khúc của người nghiên cứu. */
+/** Cách xác định phân khúc cuối cùng (bước 13) — theo ý đồ phân khúc của người nghiên cứu. */
 export const SEGMENT_BASIS = {
-  keyword_first: { label: "Từ khóa trước, ngành doanh nghiệp dự phòng", order: "Loại trừ → Từ khóa → Ngành của doanh nghiệp → Chưa phân loại" },
-  industry_first: { label: "Ngành doanh nghiệp trước, từ khóa dự phòng", order: "Loại trừ → Ngành của doanh nghiệp → Từ khóa → Chưa phân loại" },
-  keyword_only: { label: "Chỉ theo từ khóa (mô tả hàng hóa)", order: "Loại trừ → Từ khóa → Chưa phân loại" },
-  industry_only: { label: "Chỉ theo ngành của doanh nghiệp mua", order: "Loại trừ → Ngành của doanh nghiệp → Chưa phân loại" },
+  keyword_first: { label: "Từ khóa trước, ngành doanh nghiệp dự phòng", order: "Từ khóa → Ngành của doanh nghiệp → Chưa phân loại" },
+  industry_first: { label: "Ngành doanh nghiệp trước, từ khóa dự phòng", order: "Ngành của doanh nghiệp → Từ khóa → Chưa phân loại" },
+  keyword_only: { label: "Chỉ theo từ khóa (mô tả hàng hóa)", order: "Từ khóa → Chưa phân loại" },
+  industry_only: { label: "Chỉ theo ngành của doanh nghiệp mua", order: "Ngành của doanh nghiệp → Chưa phân loại" },
 };
 
 export const LABELS = {
@@ -140,3 +150,6 @@ export const LABELS = {
 };
 
 export const CONF_RANK = { "Chính xác": 4, "Cao": 3, "Trung bình": 2, "Thấp": 1 };
+
+/** Cách xác định ngưỡng lệch ở bước 8 (quy tắc Q3). */
+export const TOL_HOW = { GAP: "Khoảng trống tự nhiên", FENCE: "Rào IQR (Q3 + 1,5 × IQR)", FLOOR: "Tối thiểu (làm tròn)", CAP: "Tối đa", POOLED: "Dùng chung mọi năm (năm ít dữ liệu)", MANUAL: "Cố định (người dùng đặt)", FALLBACK: "Cố định (không đủ dữ liệu để tự tính)" };

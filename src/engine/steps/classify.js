@@ -1,10 +1,12 @@
 /* ═══════════════════════════════════════════════════════════════
-   BƯỚC 10 — BỘ TỪ KHÓA PHÂN KHÚC  ·  BƯỚC 11 — PHÂN LOẠI PHÂN KHÚC
-   Định dạng bộ từ khóa (giữ như V17): STT | Phân khúc 1 | Phân khúc 2 | …  — từ khóa liệt kê dưới mỗi cột.
+   BƯỚC 12 — BỘ TỪ KHÓA PHÂN KHÚC  ·  BƯỚC 13 — PHÂN LOẠI PHÂN KHÚC
+   Định dạng bộ từ khóa: STT | Phân khúc 1 | Phân khúc 2 | …  — từ khóa liệt kê dưới mỗi cột.
    Mở rộng (tùy chọn):
      · "PHOSPHAT*"      → khớp mọi từ bắt đầu bằng PHOSPHAT (PHOSPHATE, PHOSPHATES…)
      · "-THIOUREA"      → từ khóa LOẠI TRỪ của riêng phân khúc đó
-     · Cột tên "LOẠI TRỪ" / "NGOÀI PHẠM VI" / "EXCLUDE" → dòng khớp sẽ bị gắn "Ngoài phạm vi sản phẩm"
+     · Cột tên "LOẠI TRỪ" / "NGOÀI PHẠM VI" / "EXCLUDE" (kiểu cũ) → tự thêm vào từ khóa loại trừ của mọi sản phẩm mục tiêu (quy tắc Q2, bước 9)
+   Phân loại chạy trên mọi dòng để sheet Full đủ thông tin; dòng bị loại theo Q0 hoặc Q2 gắn "Ngoài phạm vi sản phẩm".
+   Thống kê (phân bố phân khúc, từ khóa, mô tả chưa phân loại) chỉ tính dòng Clean.
    So khớp theo TỪ NGUYÊN VẸN (mặc định): "UREA" không khớp "THIOUREA"; không phân biệt dấu/hoa thường.
    Chọn phân khúc: nhiều từ khóa khớp nhất → hòa thì từ khóa dài (cụ thể) hơn → hòa nữa thì theo thứ tự cột.
    ═══════════════════════════════════════════════════════════════ */
@@ -13,6 +15,8 @@ import { normText } from "../text.js";
 import { parseNumber } from "../numbers.js";
 import { OUT_OF_SCOPE, UNCLASSIFIED } from "./price.js";
 import { buildKeywordSet, compileMatcher, matchText, testKeywords } from "./keywords.js";
+import { LABELS } from "../constants.js";
+import { ruleOf } from "./filter.js";
 export { buildKeywordSet, compileMatcher, matchText, testKeywords };
 
 const IGNORE_COLS = new Set(["STT", "NO", "SO TT", "SO THU TU", "", "INDEX", "TT", "N"]);
@@ -66,40 +70,50 @@ export function runClassify(engine, progress) {
   const out = { years: {}, mode, fields, basis, hasMatrix: !!kw, segments: segNames };
   engine.years.forEach((y, yi) => {
     const IS = y.cols.Industry_Segment;
-    const TV = y.cols.TotalValue_Clean;
+    const TV = y.cols.TotalValue_Clean, FI = y.cols.Final_Included, ER = y.cols.Exclusion_Reason;
     const KS = new Array(y.n), KD = new Array(y.n), KC = new Array(y.n), FS = new Array(y.n), SM = new Array(y.n), SC = new Array(y.n);
-    const c = { keyword: 0, industry: 0, unclassified: 0, outOfScope: 0, ties: 0, mismatch: 0 };
+    const c = { keyword: 0, industry: 0, unclassified: 0, outOfScope: 0, ties: 0, mismatch: 0, dropped: 0 };
     const segDist = new Map();
     for (let i = 0; i < y.n; i++) {
+      const clean = !FI || FI[i] === LABELS.YES;
+      const rule = clean ? "" : ruleOf(ER?.[i]);
+      if (rule === "Q0" || rule === "Q2") {
+        KS[i] = ""; KD[i] = ""; KC[i] = ""; SC[i] = ""; FS[i] = OUT_OF_SCOPE; SM[i] = rule === "Q0" ? "Không nhận diện được sản phẩm (Q0)" : "Ngoài phạm vi nghiên cứu (Q2)"; c.dropped++;
+        continue;
+      }
       const desc = y.map.productDesc >= 0 ? y.rows[i][y.map.productDesc] : null;
       const r = matcher ? matcher.find(matchText(y, i, fields)) : { seg: null, detail: "", conf: "", hits: [] };
-      if (r.hits.length) for (const h of r.hits) if (h.type !== "exc") kwHits.set(h.seg + "§" + h.raw, (kwHits.get(h.seg + "§" + h.raw) || 0) + 1);
+      if (clean && r.hits.length) for (const h of r.hits) if (h.type !== "exc") kwHits.set(h.seg + "§" + h.raw, (kwHits.get(h.seg + "§" + h.raw) || 0) + 1);
       const ind = IS ? IS[i] : "";
       const indCanon = ind ? canon.get(normText(ind)) || ind : "";
       if (ind && kw && !canon.has(normText(ind))) industryNotInMatrix.set(ind, (industryNotInMatrix.get(ind) || 0) + 1);
       KS[i] = r.seg && r.seg !== OUT_OF_SCOPE ? r.seg : ""; KD[i] = r.detail; KC[i] = r.conf; SC[i] = "";
       const kwSeg = useKw && r.seg && r.seg !== OUT_OF_SCOPE ? r.seg : null;
       const indSeg = useInd && indCanon ? indCanon : null;
-      if (kwSeg && indSeg) { if (normText(indSeg) === normText(kwSeg)) SC[i] = SEG_CONSIST.MATCH; else { SC[i] = SEG_CONSIST.DIFF; c.mismatch++; } }
-      if (r.seg === OUT_OF_SCOPE) { FS[i] = OUT_OF_SCOPE; SM[i] = "Từ khóa loại trừ"; c.outOfScope++; }
-      else if (indFirst && indSeg) { FS[i] = indSeg; SM[i] = basis === "industry_only" ? "Ngành của doanh nghiệp" : "Ngành của doanh nghiệp (ưu tiên)"; c.industry++; }
+      const cnt = (k) => { if (clean) c[k]++; };
+      if (kwSeg && indSeg) { if (normText(indSeg) === normText(kwSeg)) SC[i] = SEG_CONSIST.MATCH; else { SC[i] = SEG_CONSIST.DIFF; cnt("mismatch"); } }
+      if (r.seg === OUT_OF_SCOPE) { FS[i] = OUT_OF_SCOPE; SM[i] = "Từ khóa loại trừ"; cnt("outOfScope"); }
+      else if (indFirst && indSeg) { FS[i] = indSeg; SM[i] = basis === "industry_only" ? "Ngành của doanh nghiệp" : "Ngành của doanh nghiệp (ưu tiên)"; cnt("industry"); }
       else if (kwSeg) {
-        FS[i] = kwSeg; SM[i] = indFirst ? "Từ khóa (dự phòng)" : "Từ khóa"; c.keyword++;
-        if (r.tie) c.ties++;
-      } else if (!indFirst && indSeg) { FS[i] = indSeg; SM[i] = "Ngành (dự phòng)"; c.industry++; }
+        FS[i] = kwSeg; SM[i] = indFirst ? "Từ khóa (dự phòng)" : "Từ khóa"; cnt("keyword");
+        if (r.tie) cnt("ties");
+      } else if (!indFirst && indSeg) { FS[i] = indSeg; SM[i] = "Ngành (dự phòng)"; cnt("industry"); }
       else {
-        FS[i] = UNCLASSIFIED; SM[i] = "Chưa phân loại"; c.unclassified++;
-        const nd = desc ? String(desc).trim().toUpperCase().slice(0, 160) : "(trống)";
-        const u = unclassified.get(nd) || { desc: nd, rows: 0, value: 0 };
-        u.rows++; u.value += TV[i] > 0 ? TV[i] : 0; unclassified.set(nd, u);
+        FS[i] = UNCLASSIFIED; SM[i] = "Chưa phân loại"; cnt("unclassified");
+        if (clean) {
+          const nd = desc ? String(desc).trim().toUpperCase().slice(0, 160) : "(trống)";
+          const u = unclassified.get(nd) || { desc: nd, rows: 0, value: 0 };
+          u.rows++; u.value += TV[i] > 0 ? TV[i] : 0; unclassified.set(nd, u);
+        }
       }
+      if (!clean) { c.dropped++; continue; }
       const sd = segDist.get(FS[i]) || { segment: FS[i], rows: 0, value: 0 };
       sd.rows++; sd.value += TV[i] > 0 ? TV[i] : 0; segDist.set(FS[i], sd);
       if ((i & 8191) === 0) progress((yi + i / y.n) / engine.years.length, `Năm ${y.year}`);
     }
     y.cols.Keyword_Segment = KS; y.cols.Keyword_Match_Detail = KD; y.cols.Keyword_Confidence = KC;
     y.cols.Final_Segment = FS; y.cols.Segment_Method = SM; y.cols.Segment_Consistency = SC;
-    out.years[y.year] = { rows: y.n, ...c, segments: [...segDist.values()].sort((a, b) => b.value - a.value || b.rows - a.rows) };
+    out.years[y.year] = { rows: y.n, rowsClean: y.n - c.dropped, ...c, segments: [...segDist.values()].sort((a, b) => b.value - a.value || b.rows - a.rows) };
   });
   if (kw) {
     out.keywordStats = [];
@@ -162,10 +176,11 @@ export function previewKeywords(engine, def, opts = {}) {
     return out;
   };
   for (const y of engine.years) {
-    const TV = y.cols.TotalValue_Clean;
+    const TV = y.cols.TotalValue_Clean, FI = y.cols.Final_Included;
     const tvIdx = y.map.totalValue;
     for (let i = 0; i < y.n; i++) {
-      // trước bước 4 chưa có cột trị giá (sạch) ⇒ đọc trực tiếp từ cột gốc
+      if (FI && FI[i] !== LABELS.YES) continue; // đã chạy bước 9 ⇒ chỉ xem trước trên dòng Clean
+      // trước bước 6 chưa có cột trị giá (sạch) ⇒ đọc trực tiếp từ cột gốc
       const tv = TV ? TV[i] : tvIdx >= 0 ? parseNumber(y.rows[i][tvIdx]) : 0;
       const v = tv > 0 ? tv : 0;
       tot.rows++; tot.value += v;

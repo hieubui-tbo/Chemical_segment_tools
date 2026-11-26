@@ -1,6 +1,6 @@
-/* ═════════ BƯỚC 15 — RÀ SOÁT DỮ LIỆU SAU XỬ LÝ ═════════
-   Hướng dẫn nhóm rà soát bộ dữ liệu đã xử lý: trường hợp nào loại khỏi database, trường hợp nào
-   giữ nhưng không dùng cho giá & lượng, cặp cột nào cần đối chiếu chéo — kèm số liệu thực tế và tệp rà soát. */
+/* ═════════ BƯỚC 17 — RÀ SOÁT DỮ LIỆU SAU XỬ LÝ ═════════
+   Hướng dẫn nhóm rà soát bộ dữ liệu đã xử lý: dòng nào đã bị loại khỏi Clean (Q0–Q4), dòng nào ở Clean
+   nhưng không dùng tính giá, cặp cột nào cần đối chiếu chéo — kèm số liệu thực tế và tệp rà soát. */
 import { useEffect, useMemo, useState } from "react";
 import { FileSearch, Ban, Scale, StickyNote, ListOrdered, ArrowLeftRight } from "lucide-react";
 import { useApp } from "../ui/store.jsx";
@@ -24,16 +24,17 @@ export function ReviewStep() {
   return (
     <>
       <StepHero id="review" />
-      {!metricsDone && <Callout kind="warn" title="Chưa chạy hết các bước.">Bảng hướng dẫn dùng được ngay; số dòng và trị giá của từng trường hợp chỉ đầy đủ khi đã chạy tới bước 13 (Chỉ số phân khúc).</Callout>}
+      {!metricsDone && <Callout kind="warn" title="Chưa chạy hết các bước.">Bảng hướng dẫn dùng được ngay; số dòng và trị giá của từng trường hợp chỉ đầy đủ khi đã chạy tới bước 15 (Chỉ số phân khúc).</Callout>}
       {R && (
         <div className="kpis mb12">
-          <Kpi label="Tổng số dòng" value={n(R.totalRows)} sub={usd(R.totalValue)} color="var(--phase-E)" />
-          <Kpi label="Đang bị loại khỏi chỉ số giá" value={n(R.finalExcluded.rows)} sub={`${usd(R.finalExcluded.value)} · cột Giữ lại sau lọc = Không`} color="var(--warn)" />
+          <Kpi label="Tổng số dòng (Full)" value={n(R.totalRows)} sub={usd(R.totalValue)} color="var(--phase-E)" />
+          <Kpi label="Dòng Clean" value={n(R.kept.rows)} sub={usd(R.kept.value)} color="var(--ok)" />
+          <Kpi label="Đã loại khỏi Clean (Q0–Q4)" value={n(R.finalExcluded.rows)} sub={`${usd(R.finalExcluded.value)} · Giữ lại sau lọc = Không`} color="var(--warn)" />
           <Kpi label="Trường hợp có phát sinh" value={`${active}/${REVIEW_CASES.length}`} sub="một dòng có thể thuộc nhiều trường hợp" color="var(--phase-E)" />
         </div>
       )}
 
-      <Card title="Ba mức xử lý" sub="Mỗi trường hợp bên dưới được xếp vào một mức. Mục tiêu: bộ dữ liệu dùng cho báo cáo chỉ gồm giao dịch đúng sản phẩm, không trùng, số liệu tin cậy.">
+      <Card title="Ba mức xử lý" sub="Mỗi trường hợp bên dưới được xếp vào một mức. Mục tiêu: bộ dữ liệu Clean dùng cho báo cáo chỉ gồm giao dịch đúng sản phẩm, không trùng, số liệu tin cậy.">
         <div className="rv-tiers">
           {Object.values(REVIEW_TIERS).map((t) => {
             const I = TIER_ICON[t.id];
@@ -47,7 +48,7 @@ export function ReviewStep() {
         </div>
       </Card>
 
-      <Card title="Các trường hợp cần rà soát" sub="Cách lọc áp dụng cho tệp dữ liệu chi tiết từng năm (bước 14). Tệp rà soát dữ liệu tách sẵn mỗi trường hợp một trang tính.">
+      <Card title="Các trường hợp cần rà soát" sub="Cách lọc áp dụng cho sheet Full của tệp dữ liệu chi tiết từng năm (bước 16). Tệp rà soát dữ liệu tách sẵn mỗi trường hợp một trang tính.">
         {Object.values(REVIEW_TIERS).map((t) => {
           const I = TIER_ICON[t.id];
           return (
@@ -58,7 +59,7 @@ export function ReviewStep() {
                 return (
                   <div key={k.id} className={"rv-case" + (c && !c.rows ? " zero" : "")}>
                     <div className="rv-main">
-                      <div className="rv-title"><span className="rv-id">{k.id}</span>{k.title}{k.id === "R02" && R && !R.hsCodes ? <span className="muted small"> — hồ sơ chưa khai mã HS nên chưa kiểm tra</span> : null}</div>
+                      <div className="rv-title"><span className="rv-id">{k.id}</span>{k.title}</div>
                       <div className="rv-action">{k.action}</div>
                     </div>
                     <div className="rv-meta">
@@ -66,7 +67,7 @@ export function ReviewStep() {
                       <div><span className="rv-lbl">Cột cần đối chiếu</span>{k.check}</div>
                     </div>
                     <div className="rv-count">
-                      <Pill tone={k.mode === "AUTO" ? "ok" : k.mode === "RULE" ? "violet" : k.mode === "DECIDE" ? "warn" : "mute"}>{REVIEW_MODE[k.mode]}</Pill>
+                      <Pill tone={k.mode === "AUTO" ? "ok" : k.mode === "FLAG" ? "violet" : k.mode === "DECIDE" ? "warn" : "mute"}>{REVIEW_MODE[k.mode]}</Pill>
                       <div className="rv-num">{c ? n(c.rows) : "—"}<span> dòng</span></div>
                       <div className="muted small">{c ? usd(c.value) : ""}</div>
                     </div>
@@ -78,7 +79,7 @@ export function ReviewStep() {
         })}
       </Card>
 
-      <Card title="Các cặp cột cần đối chiếu chéo" icon={<ArrowLeftRight size={20} color="var(--phase-E)" />} sub="Sau khi xử lý, đặt hai cột cạnh nhau trong tệp dữ liệu chi tiết; dấu hiệu bất thường cho biết dòng cần xem lại.">
+      <Card title="Các cặp cột cần đối chiếu chéo" icon={<ArrowLeftRight size={20} color="var(--phase-E)" />} sub="Đặt hai cột cạnh nhau trong sheet Full (hoặc Clean); dấu hiệu bất thường cho biết dòng cần xem lại.">
         <Table columns={[
           { key: "a", label: "Cột A", className: "wrap-s", render: (c) => <b>{c.a}</b> },
           { key: "b", label: "Đối chiếu với cột B", className: "wrap-s" },

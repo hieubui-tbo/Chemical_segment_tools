@@ -2,6 +2,7 @@
 import { DEFAULT_SETTINGS, NON_PROFILE_SETTINGS, STEP_INDEX, SETTING_STEP } from "./constants.js";
 import { safeFileName } from "./text.js";
 import { buildKeywordSet } from "./steps/keywords.js";
+import { targetsIdentityKey } from "./steps/targets.js";
 import { addIndustryRows } from "./steps/industry.js";
 import { addOverrideRows } from "./steps/entity.js";
 import { PROFILE_FORMAT, PROFILE_VERSION, normalizeProfile, profileMeta, slugify } from "./profile.js";
@@ -19,7 +20,11 @@ export function applyProfile(engine, raw, { keepRefs = false } = {}) {
   // xác định bước sớm nhất bị ảnh hưởng
   let earliest = null;
   const bump = (st) => { if (st && (earliest === null || STEP_INDEX[st] < STEP_INDEX[earliest])) earliest = st; };
-  for (const k of Object.keys(next)) if (JSON.stringify(next[k]) !== JSON.stringify(engine.settings[k])) bump(SETTING_STEP[k]);
+  for (const k of Object.keys(next)) {
+    if (JSON.stringify(next[k]) === JSON.stringify(engine.settings[k])) continue;
+    // sản phẩm mục tiêu: chỉ đổi từ khóa loại trừ ⇒ chạy lại từ bước 9, đổi tên/từ khóa nhận diện ⇒ từ bước 4
+    bump(k === "targetProducts" ? (targetsIdentityKey(next[k]) === targetsIdentityKey(engine.settings[k]) ? "filter" : "identify") : SETTING_STEP[k]);
+  }
   engine.settings = next;
 
   if (!keepRefs) {
@@ -61,7 +66,7 @@ export function profileFromEngine(engine, meta = {}, { includeOverrides = true, 
     updatedAt: new Date().toISOString().slice(0, 10),
     settings,
     segments: kw ? kw.segments.map((s) => ({ name: s.name, include: [...s.include], exclude: [...s.exclude], ...(s.note ? { note: s.note } : {}) })) : [],
-    exclusions: kw ? [...(kw.exclusions || [])] : [],
+    exclusions: [],
     overrides: includeOverrides ? engine.refs.overrides.entries.map((e) => ({ raw: e.norm, name: e.name, country: e.countryCode, type: e.type })) : [],
     industry: includeIndustry ? engine.refs.industry.entries.map((e) => ({ name: e.name, country: e.countryName || e.countryCode, industry: e.industry, segment: e.segment })) : [],
   };

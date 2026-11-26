@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
-   BƯỚC 9 — GÁN NGÀNH TỪ INDUSTRY MASTER
-   - Đọc MỌI sheet của MỌI file (file nghiên cứu xuất từ bước 8 có nhiều sheet theo năm).
+   BƯỚC 11 — GÁN NGÀNH TỪ INDUSTRY MASTER
+   - Đọc MỌI sheet của MỌI file (file nghiên cứu xuất từ bước 10 có nhiều sheet theo năm).
    - Nhận cả tiêu đề tiếng Anh (Purchaser_Standardize, Purchasing Country, Industry, Industry Segment)
      lẫn tiếng Việt (Tên DN chuẩn hóa, Quốc gia, Ngành, Phân khúc ngành) ⇒ dùng lại được file cũ của V17.
    - Khớp theo KHÓA LÕI của tên (không phụ thuộc cách viết hoa, hậu tố pháp lý, tiếng Việt/Anh)

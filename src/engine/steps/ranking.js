@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
-   BƯỚC 8 — XẾP HẠNG TOP DOANH NGHIỆP (mặc định Top 80% giá trị) — theo từng năm và cả giai đoạn
+   BƯỚC 10 — XẾP HẠNG TOP DOANH NGHIỆP (mặc định Top 80% giá trị) — theo từng năm và cả giai đoạn
+   - Chỉ tính dòng Clean (Giữ lại sau lọc = Có sau bước 4 và 9) ⇒ thứ hạng tính lại sau khi Clean đã chốt.
    - Giá trị dòng = Trị giá (sạch) sau bổ sung.
    - Gộp theo MÃ NHÓM DN (không theo tên chuỗi) ⇒ không tách nhầm / gộp nhầm.
    - Mẫu số = tổng giá trị của DN XÁC ĐỊNH được trong phạm vi; giá trị placeholder báo cáo riêng.
@@ -38,8 +39,9 @@ function rankScopes(yearList, thr) {
     const agg = new Map();
     let total = 0, phValue = 0, notCalc = 0, rowsInScope = 0;
     for (const y of yearList) {
-      const RV = y.cols.Row_Ranking_Value, E = y.cols[sc.ent], C = y.cols[sc.ctry];
+      const RV = y.cols.Row_Ranking_Value, E = y.cols[sc.ent], C = y.cols[sc.ctry], FI = y.cols.Final_Included;
       for (let i = 0; i < y.n; i++) {
+        if (FI && FI[i] !== LABELS.YES) continue; // chỉ dòng Clean
         if (sc.filter && !sc.filter(y, i)) continue;
         rowsInScope++;
         const v = RV[i];
@@ -84,10 +86,10 @@ export function runRanking(engine, progress) {
 
   engine.years.forEach((y, yi) => {
     const TV = metricVol ? y.cols.Quantity_MT : y.cols.TotalValue_Clean;
-    const XD = engine.settings.excludeCrossSourceDup ? y.cols.Cross_Source_Dup : null;
+    const FI = y.cols.Final_Included;
     const PSan = metricVol ? y.cols.Price_Sanity : null; // khối lượng sai đơn vị không được cộng
     const RV = new Float64Array(y.n);
-    for (let i = 0; i < y.n; i++) RV[i] = TV[i] > 0 && !(XD && XD[i]) && !(PSan && PSan[i]) ? TV[i] : NaN;
+    for (let i = 0; i < y.n; i++) RV[i] = TV[i] > 0 && !(FI && FI[i] !== LABELS.YES) && !(PSan && PSan[i]) ? TV[i] : NaN;
     y.cols.Row_Ranking_Value = RV;
     const r = rankScopes([y], thr);
     const pEnt = y.cols.__entity_Purchaser, sEnt = y.cols.__entity_Supplier;
@@ -99,8 +101,8 @@ export function runRanking(engine, progress) {
     const inTop = topLabel(thr), outTop = `Ngoài Top ${Math.round(thr * 100)}%`;
     for (let i = 0; i < y.n; i++) {
       const pe = pEnt[i];
-      if (pe < 0) scopeFlag[i] = "Doanh nghiệp không xác định (loại)";
-      else if (XD && XD[i]) scopeFlag[i] = "Trùng nguồn khác (không tính)";
+      if (FI && FI[i] !== LABELS.YES) scopeFlag[i] = "Đã loại ở bước lọc (không tính)";
+      else if (pe < 0) scopeFlag[i] = "Doanh nghiệp không xác định (loại)";
       else if (!(RV[i] > 0)) scopeFlag[i] = metricVol ? "Không có khối lượng (tấn)" : "Không tính được giá trị";
       else scopeFlag[i] = pTop.has(pe) ? inTop : outTop;
       pFlag[i] = pe >= 0 && pTop.has(pe) ? LABELS.YES : LABELS.NO;

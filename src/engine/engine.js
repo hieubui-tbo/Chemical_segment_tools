@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   ENGINE — trạng thái dữ liệu + điều phối 15 bước
+   ENGINE — trạng thái dữ liệu + điều phối 17 bước
    Nguyên tắc:
    1. Dữ liệu gốc KHÔNG BAO GIỜ bị ghi đè. Mỗi bước ghi kết quả vào cột riêng.
    2. Chạy lại bước k ⇒ tự động xóa kết quả các bước sau k (tránh dữ liệu "lệch pha").
@@ -18,6 +18,9 @@ import * as ranking from "./steps/ranking.js";
 import * as industry from "./steps/industry.js";
 import * as classify from "./steps/classify.js";
 import * as price from "./steps/price.js";
+import * as filter from "./steps/filter.js";
+import * as identify from "./steps/identify.js";
+import { targetsIdentityKey, normalizeTargets } from "./steps/targets.js";
 import * as profile from "./profile.js";
 import { applyProfile, profileFromEngine } from "./profileApply.js";
 
@@ -27,8 +30,10 @@ export class EngineError extends Error {
 
 const STEP_RUNNERS = {
   quality: prep.runQuality,
+  identify: identify.runIdentify,
   backfill: prep.runBackfill,
   validate: prep.runValidate,
+  filter: filter.runFilter,
   entity: entity.runEntity,
   ranking: ranking.runRanking,
   industry: industry.runIndustry,
@@ -342,7 +347,7 @@ export class Engine {
     this.results[id] = { _skipped: true, note: "Đã bỏ qua — không gán ngành." };
   }
 
-  /** Chạy tự động từ bước chưa xong tới bước 13 (Chỉ số phân khúc). Dừng nếu cần người dùng quyết định. */
+  /** Chạy tự động từ bước chưa xong tới bước 15 (Chỉ số phân khúc). Dừng nếu cần người dùng quyết định. */
   runAll({ autoSkipIndustry = true } = {}) {
     const ran = [];
     for (const s of STEPS) {
@@ -367,14 +372,21 @@ export class Engine {
 
   /* ─────────── cấu hình ─────────── */
   updateSettings(partial) {
+    // kiểm tra trước khi lưu: giá trị sai ⇒ báo lỗi, không lưu gì
+    if (Object.hasOwn(partial, "priceBandFactor") && !filter.validBandFactor(partial.priceBandFactor)) {
+      throw new EngineError(`Hệ số khoảng giá k phải từ ${filter.PRICE_BAND.MIN_K} đến ${filter.PRICE_BAND.MAX_K} (k² < 1.000 để mọi lỗi nhầm kg/tấn đều nằm ngoài khoảng).`);
+    }
+    if (Object.hasOwn(partial, "targetProducts")) partial = { ...partial, targetProducts: normalizeTargets(partial.targetProducts) };
     let earliest = null;
     for (const [k, v] of Object.entries(partial)) {
       if (!Object.hasOwn(DEFAULT_SETTINGS, k)) continue; // chặn khóa lạ như "__proto__"
       const same = JSON.stringify(this.settings[k]) === JSON.stringify(v);
       if (same) continue;
-      this.settings[k] = v;
+      const prev = this.settings[k];
+      this.settings[k] = k === "priceBandFactor" ? Number(v) : v;
       if (!NON_PROFILE_SETTINGS.has(k)) this.refVersion++;
-      const st = SETTING_STEP[k];
+      // sản phẩm mục tiêu: đổi tên / từ khóa nhận diện ⇒ chạy lại từ bước 4; chỉ đổi từ khóa loại trừ ⇒ từ bước 9
+      const st = k === "targetProducts" ? (targetsIdentityKey(prev) === targetsIdentityKey(v) ? "filter" : "identify") : SETTING_STEP[k];
       if (st && (earliest === null || STEP_INDEX[st] < STEP_INDEX[earliest])) earliest = st;
     }
     if (earliest && (this.status[earliest] || this.hasLaterResults(earliest))) this.invalidateFrom(earliest);
@@ -389,6 +401,7 @@ export class Engine {
   /* ─────────── tham chiếu ─────────── */
   loadKeywords(buffer, fileName) {
     const kw = classify.parseKeywordMatrix(buffer, fileName);
+    kw.movedExclusions = this.moveExclusions(kw);
     this.refs.keywords = kw; this.refs.keywordsSkipped = false; this.refVersion++;
     this.invalidateFrom("classify");
     return kw;
@@ -397,9 +410,23 @@ export class Engine {
   setKeywords(def, label = "Soạn trên giao diện") {
     const kw = classify.buildKeywordSet(def, label);
     if (!kw.segments.length) throw new EngineError("Cần ít nhất một phân khúc có tên.");
+    kw.movedExclusions = this.moveExclusions(kw);
     this.refs.keywords = kw; this.refs.keywordsSkipped = false; this.refVersion++;
     this.invalidateFrom("classify");
     return kw;
+  }
+  /** Cột LOẠI TRỪ của bộ từ khóa (kiểu cũ) ⇒ thêm vào từ khóa loại trừ của MỌI sản phẩm mục tiêu (quy tắc Q2, bước 9).
+   *  Chưa khai sản phẩm ⇒ không có chỗ gắn, bỏ qua (giao diện báo lại). */
+  moveExclusions(kw) {
+    const ex = kw.exclusions || [];
+    kw.exclusions = [];
+    kw.droppedExclusions = 0;
+    if (!ex.length) return 0;
+    const prods = normalizeTargets(this.settings.targetProducts);
+    if (!prods.length) { kw.droppedExclusions = ex.length; return 0; }
+    const next = prods.map((p) => ({ ...p, exclude: filter.normalizeKeywordList([...p.exclude, ...ex]) }));
+    this.updateSettings({ targetProducts: next });
+    return ex.length;
   }
   getKeywords() {
     const kw = this.refs.keywords;
@@ -426,6 +453,24 @@ export class Engine {
     return r;
   }
   clearOverrides() { this.refs.overrides = { files: [], entries: [] }; this.refVersion++; this.invalidateFrom("entity"); }
+
+  /* ─────────── bước 4 & 9: sản phẩm mục tiêu, nguồn ưu tiên, cột so trùng ─────────── */
+  getFilterInfo() {
+    const inv = filter.sourceInventory(this);
+    const seen = new Set(), headers = [];
+    for (const y of this.years) y.headers.forEach((h, j) => { if (j !== y.map?.dataSource && !seen.has(h)) { seen.add(h); headers.push(h); } });
+    return { ...inv, headers, schemaDone: this.status.schema === "done" };
+  }
+  /** Xem trước bước 4 (nhận diện) với bộ sản phẩm đang soạn — không thay đổi kết quả đang có. */
+  previewIdentify(def) {
+    if (!this.years.length || this.status.schema !== "done") throw new EngineError("Cần tải và xác nhận dữ liệu (bước 1–2) để xem trước.");
+    return identify.previewIdentify(this, def || { products: this.settings.targetProducts });
+  }
+  /** Xem trước Q2 (từ khóa loại trừ) trên các dòng đã nhận diện ở bước 4. */
+  previewExclusions(def) {
+    if (!this.years.length) throw new EngineError("Cần tải và xác nhận dữ liệu (bước 1–2) để xem trước.");
+    return filter.previewExclusions(this, def || { products: this.settings.targetProducts });
+  }
 
   /* ─────────── hồ sơ sản phẩm ─────────── */
   applyProfile(p) { return applyProfile(this, p); }

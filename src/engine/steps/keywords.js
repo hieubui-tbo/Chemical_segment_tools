@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
    BỘ PHÂN KHÚC & SO KHỚP TỪ KHÓA — thuần JavaScript (không phụ thuộc thư viện Excel)
-   Dùng chung cho bước 10–11, trình soạn phân khúc trên giao diện và hồ sơ sản phẩm.
+   Dùng chung cho bước 12–13, trình soạn phân khúc trên giao diện và hồ sơ sản phẩm.
    ═══════════════════════════════════════════════════════════════ */
 import { normText, escapeRe } from "../text.js";
 import { OUT_OF_SCOPE } from "./price.js";

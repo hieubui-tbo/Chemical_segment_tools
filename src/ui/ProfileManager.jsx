@@ -16,7 +16,7 @@ const ORIGIN = { library: { label: "Thư viện chung", tone: "info" }, local: {
 
 export function profileLine(p) {
   const s = p.summary || profileSummary(p);
-  return [`${n(s.segments)} phân khúc`, `${n(s.keywords)} từ khóa`, s.exclusions ? `${n(s.exclusions)} loại trừ` : null, s.overrides ? `${n(s.overrides)} tên doanh nghiệp` : null, s.industry ? `${n(s.industry)} doanh nghiệp có ngành` : null, s.customSettings ? `${n(s.customSettings)} thiết lập riêng` : null].filter(Boolean).join(" · ");
+  return [s.targets ? `${n(s.targets)} sản phẩm mục tiêu` : null, `${n(s.segments)} phân khúc`, `${n(s.keywords)} từ khóa`, s.exclusions ? `${n(s.exclusions)} từ khóa loại trừ` : null, s.overrides ? `${n(s.overrides)} tên doanh nghiệp` : null, s.industry ? `${n(s.industry)} doanh nghiệp có ngành` : null, s.customSettings ? `${n(s.customSettings)} thiết lập riêng` : null].filter(Boolean).join(" · ");
 }
 
 function ProfileCard({ p, active, onApply, onExport, onDelete, onClone }) {
@@ -85,7 +85,7 @@ export function ProfileManager() {
           <div>
             <div className="hero-kicker">Cấu hình theo sản phẩm</div>
             <div style={{ fontSize: 20, fontWeight: 800 }}>Hồ sơ sản phẩm</div>
-            <div className="small" style={{ opacity: 0.92 }}>Mỗi sản phẩm một hồ sơ: phân khúc & từ khóa, loại trừ, hệ số đơn vị, khoảng giá hợp lý, cách phân khúc, quy tắc lọc, từ điển doanh nghiệp.</div>
+            <div className="small" style={{ opacity: 0.92 }}>Mỗi sản phẩm một hồ sơ: sản phẩm mục tiêu (nhận diện & loại trừ), phân khúc & từ khóa, hệ số đơn vị, hệ số khoảng giá, cách phân khúc, quy tắc lọc, từ điển doanh nghiệp.</div>
           </div>
           <button className="x-btn" onClick={close}><X size={18} /></button>
         </div>
@@ -119,7 +119,7 @@ export function ProfileManager() {
               <div className="grid-2" style={{ gap: 12 }}>
                 <Field label="Tên hồ sơ"><input className="input" value={form.name} placeholder="ví dụ: Urê – thị trường Việt Nam" onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
                 <Field label="Sản phẩm"><input className="input" value={form.product} placeholder="ví dụ: Urea" onChange={(e) => setForm({ ...form, product: e.target.value })} /></Field>
-                <Field label="Mã HS" hint="Cách nhau bằng dấu phẩy"><input className="input" value={form.hsCodes} placeholder="ví dụ: 310210, 310230" onChange={(e) => setForm({ ...form, hsCodes: e.target.value })} /></Field>
+                <Field label="Mã HS" hint="Cách nhau bằng dấu phẩy — chỉ để ghi thông tin hồ sơ, công cụ không dùng mã HS để lọc"><input className="input" value={form.hsCodes} placeholder="ví dụ: 1111.10, 1111.20" onChange={(e) => setForm({ ...form, hsCodes: e.target.value })} /></Field>
                 <Field label="Người phụ trách"><input className="input" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} /></Field>
               </div>
               <Field label="Ý đồ phân khúc" hint="Phân khúc theo tiêu chí nào và vì sao — giúp người khác dùng lại đúng mục đích."><textarea className="input" rows={3} value={form.intent} onChange={(e) => setForm({ ...form, intent: e.target.value })} /></Field>

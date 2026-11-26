@@ -421,3 +421,4 @@ textarea.input { resize: vertical; min-height: 60px; line-height: 1.5; }
 .rv-num { font-size: 20px; font-weight: 800; line-height: 1.1; }
 .rv-num span { font-size: 12px; font-weight: 600; color: var(--ink-500); }
 @media (max-width: 1100px) { .rv-case { grid-template-columns: 1fr; } .rv-count { align-items: flex-start; text-align: left; } }
+.tbl tr.sel td { background: var(--phase-B-l); }

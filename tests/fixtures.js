@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 
 export const H = ["Data Source", "Date", "HS CODE", "Product Description", "Supplier ", "Purchaser ", "Country of Origin", "Purchasing Country", "Total Value ($)", "Unit Price ($)", "Quantity ", "Unit"];
 
-const r = (src, date, desc, sup, pur, co, pc, tv, up, q, unit) => [src, date, "28332100", desc, sup, pur, co, pc, tv, up, q, unit];
+const r = (src, date, desc, sup, pur, co, pc, tv, up, q, unit) => [src, date, "22221000", desc, sup, pur, co, pc, tv, up, q, unit];
 
 export function rows2023() {
   return [
@@ -101,7 +101,7 @@ export function buildMultiYearRows({ from = 2020, toYear = 2026, toMonth = 10, p
         const date = dateFormat === "dmy" ? `${dd}/${mm}/${y}` : dateFormat === "mdy" ? `${mm}/${dd}/${y}` : `${y}-${mm}-${dd}`;
         const q = 50 + Math.round(rand() * 450);
         const p = 140 + Math.round(rand() * 60);
-        out.push(["Vietnam", date, "28332100", rand() < 0.7 ? "MAGNESIUM SULPHATE FERTILIZER GRADE 50KG BAG" : "MAGNESIUM SULPHATE TECHNICAL GRADE", sellers[k % sellers.length], buyers[(k + m) % buyers.length], "CHINA", "VIETNAM", String(q * p), String(p), String(q), "TNE"]);
+        out.push(["Vietnam", date, "22221000", rand() < 0.7 ? "MAGNESIUM SULPHATE FERTILIZER GRADE 50KG BAG" : "MAGNESIUM SULPHATE TECHNICAL GRADE", sellers[k % sellers.length], buyers[(k + m) % buyers.length], "CHINA", "VIETNAM", String(q * p), String(p), String(q), "TNE"]);
       }
     }
   }
@@ -110,9 +110,9 @@ export function buildMultiYearRows({ from = 2020, toYear = 2026, toMonth = 10, p
 /** Một file, một sheet "Data" (không mang năm), dữ liệu 2020 – T10/2026, có thêm 3 dòng ngày lỗi. */
 export function buildMultiYearWorkbook(opts = {}) {
   const rows = buildMultiYearRows(opts);
-  rows.push(["Vietnam", "không rõ", "28332100", "MAGNESIUM SULPHATE", "BRIGHTPEAK MINERALS CO., LIMITED", "MEKONG FERTILIZER JSC", "CHINA", "VIETNAM", "1000", "100", "10", "TNE"]);
-  rows.push(["Vietnam", null, "28332100", "MAGNESIUM SULPHATE", "BRIGHTPEAK MINERALS CO., LIMITED", "MEKONG FERTILIZER JSC", "CHINA", "VIETNAM", "1000", "100", "10", "TNE"]);
-  rows.push(["Vietnam", "31/02/2024", "28332100", "MAGNESIUM SULPHATE", "BRIGHTPEAK MINERALS CO., LIMITED", "MEKONG FERTILIZER JSC", "CHINA", "VIETNAM", "1000", "100", "10", "TNE"]);
+  rows.push(["Vietnam", "không rõ", "22221000", "MAGNESIUM SULPHATE", "BRIGHTPEAK MINERALS CO., LIMITED", "MEKONG FERTILIZER JSC", "CHINA", "VIETNAM", "1000", "100", "10", "TNE"]);
+  rows.push(["Vietnam", null, "22221000", "MAGNESIUM SULPHATE", "BRIGHTPEAK MINERALS CO., LIMITED", "MEKONG FERTILIZER JSC", "CHINA", "VIETNAM", "1000", "100", "10", "TNE"]);
+  rows.push(["Vietnam", "31/02/2024", "22221000", "MAGNESIUM SULPHATE", "BRIGHTPEAK MINERALS CO., LIMITED", "MEKONG FERTILIZER JSC", "CHINA", "VIETNAM", "1000", "100", "10", "TNE"]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([H, ...rows]), "Data");
   return XLSX.write(wb, { type: "array", bookType: "xlsx" });

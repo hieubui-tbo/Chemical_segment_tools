@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
-   BƯỚC 4 — CHUẨN HÓA DOANH NGHIỆP (ENTITY RESOLUTION) — bước đầu của giai đoạn làm sạch
+   BƯỚC 5 — CHUẨN HÓA DOANH NGHIỆP (ENTITY RESOLUTION) — bước đầu của giai đoạn làm sạch
    Chạy MỘT LẦN trên toàn bộ các năm ⇒ mã nhóm & tên chuẩn hóa thống nhất giữa các năm.
-   (Phát hiện trùng giữa các nguồn chạy ở bước 7 — sau khi số liệu đã bổ sung & quy đổi về tấn.)
+   (Trùng giữa các nguồn được xử lý ở bước 9 theo quy tắc Q4 — so trùng toàn bộ cột gốc.)
 
    Quy trình cho từng loại (DN mua / DN bán):
    1. Gom các tên thô giống nhau sau chuẩn hóa ký tự (+ quốc gia nếu nhóm theo quốc gia).
@@ -51,7 +51,7 @@ export function runEntity(engine, progress) {
   return summary;
 }
 
-/** Trị giá ước tính để xếp thứ tự biến thể tên khi bước 5 (bổ sung số liệu) chưa chạy:
+/** Trị giá ước tính để xếp thứ tự biến thể tên khi bước 6 (bổ sung số liệu) chưa chạy:
  *  Trị giá đọc được, hoặc Đơn giá × Lượng. */
 function estimateValues(y) {
   const out = new Float64Array(y.n);
@@ -412,72 +412,6 @@ function buildOverrideIndex(entries) {
 function lookupOverride(idx, norm, cKey, type) {
   if (!idx.size) return null;
   return idx.get(`${norm}|${cKey}|${type}`) || idx.get(`${norm}||${type}`) || idx.get(`${norm}|${cKey}|`) || idx.get(`${norm}||`) || null;
-}
-
-/* ═════════ GIAO DỊCH TRÙNG GIỮA CÁC NGUỒN DỮ LIỆU (gọi ở bước 7) ═════════
-   Cùng năm · cùng Lượng (tấn, 3 số lẻ — hoặc lượng gốc nếu chưa quy đổi được) · cùng Trị giá (làm tròn 1 USD)
-   · cùng DN mua HOẶC DN bán (theo mã nhóm)
-   · ngày lệch ≤ 10 ngày (nếu có ngày) · khác Nguồn dữ liệu  ⇒  đánh dấu bản ghi ưu tiên thấp hơn.
-   Ưu tiên giữ: (3) bản ghi nhập khẩu của chính nước mua > (2) bản ghi xuất khẩu của nước xuất xứ > (1) nguồn khác. */
-export function detectCrossSource(engine, progress) {
-  const out = { enabled: !!engine.settings.detectCrossSource, mapped: true, years: {}, rows: 0, value: 0, bySource: {} };
-  if (!out.enabled) return out;
-  if (engine.years.some((y) => y.map.dataSource < 0)) { out.mapped = false; return out; }
-  const DAY = 86400000;
-  engine.years.forEach((y, yi) => {
-    const Q = y.cols.Quantity_Clean, TV = y.cols.TotalValue_Clean, QT = y.cols.Quantity_MT;
-    const pE = y.cols.__entity_Purchaser, sE = y.cols.__entity_Supplier;
-    const pC = y.cols.Purchaser_Country_Std, sC = y.cols.Supplier_Country_Std, D = y.cols.Date_Clean;
-    const flag = new Array(y.n).fill("");
-    const src = new Array(y.n), score = new Int8Array(y.n);
-    for (let i = 0; i < y.n; i++) {
-      const sv = val(y, "dataSource", i);
-      const sn = normText(sv);
-      src[i] = sv === null || sv === undefined ? "" : String(sv).trim();
-      const isExp = / EXP( |$)/.test(" " + sn + " ") || / EXPORT( |$)/.test(" " + sn);
-      const pc = normText(pC[i]), oc = normText(sC[i]);
-      score[i] = pc && (" " + sn + " ").includes(" " + pc + " ") && !isExp ? 3 : oc && isExp && (" " + sn + " ").includes(" " + oc + " ") ? 2 : 1;
-    }
-    const groups = new Map();
-    for (let i = 0; i < y.n; i++) {
-      if (!(Q[i] > 0 && TV[i] > 0) || !src[i]) continue;
-      // so theo Lượng (tấn) ⇒ nhận được cả khi hai nguồn ghi khác đơn vị (25.000 KGM ≡ 25 TNE)
-      const k = (QT && QT[i] > 0 ? "t" + QT[i].toFixed(3) : "q" + Q[i].toFixed(2)) + "|" + Math.round(TV[i]);
-      let g = groups.get(k); if (!g) { g = []; groups.set(k, g); } g.push(i);
-    }
-    let rows = 0, value = 0;
-    groups.forEach((g) => {
-      if (g.length < 2) return;
-      if (new Set(g.map((i) => src[i])).size < 2) return;
-      g.sort((a, b) => score[b] - score[a] || a - b);
-      const usedBy = new Map();
-      for (let x = 0; x < g.length; x++) {
-        const a = g[x];
-        if (flag[a]) continue;
-        for (let z = x + 1; z < g.length; z++) {
-          const b = g[z];
-          if (flag[b] || src[a] === src[b]) continue;
-          const u = usedBy.get(a) || new Set();
-          if (u.has(src[b])) continue;
-          const sameEnt = (pE[a] >= 0 && pE[a] === pE[b]) || (sE[a] >= 0 && sE[a] === sE[b]);
-          if (!sameEnt) continue;
-          if (D && D[a] && D[b] && Math.abs(D[a] - D[b]) > 10 * DAY) continue;
-          flag[b] = `Trùng với nguồn "${src[a]}" (dòng ${y.rowNum[a]})`;
-          u.add(src[b]); usedBy.set(a, u);
-          rows++; value += TV[b];
-          const key = `${src[b]} ↔ ${src[a]}`;
-          out.bySource[key] = out.bySource[key] || { pair: key, rows: 0, value: 0 };
-          out.bySource[key].rows++; out.bySource[key].value += TV[b];
-        }
-      }
-    });
-    y.cols.Cross_Source_Dup = flag;
-    out.years[y.year] = { rows, value };
-    out.rows += rows; out.value += value;
-    progress((yi + 1) / engine.years.length, `Nghi trùng nguồn – năm ${y.year}`);
-  });
-  out.bySource = Object.values(out.bySource).sort((a, b) => b.value - a.value);
-  return out;
 }
 
 /** Chọn biến thể làm tên hiển thị: ưu tiên tên tiếng Anh, giá trị lớn; trừ điểm tên bị cắt cụt

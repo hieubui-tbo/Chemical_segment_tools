@@ -89,7 +89,7 @@ export function ParetoChart({ data, threshold, color = "#D6336C", height = 250 }
 }
 
 /** So sánh giá bình quân trước / sau lọc theo phân khúc (thanh ngang, 2 chuỗi). */
-export function PriceCompare({ rows, colors }) {
+export function PriceCompare({ rows, colors, labels = ["Trước lọc", "Sau lọc"] }) {
   const { ref, tip, show, hide } = useTip();
   const items = rows.filter((r) => r.before.avgPrice || r.after.avgPrice);
   if (!items.length) return null;
@@ -99,18 +99,19 @@ export function PriceCompare({ rows, colors }) {
   const xs = (v) => L + (v / max) * (W - L - R);
   return (
     <div className="chart" ref={ref} onMouseLeave={hide}>
-      <div className="legend"><span><i style={{ background: "#B8C0D8" }} />Trước lọc</span><span><i style={{ background: "#0C1433" }} />Sau lọc (màu phân khúc)</span></div>
+      <div className="legend"><span><i style={{ background: "#B8C0D8" }} />{labels[0]}</span><span><i style={{ background: "#0C1433" }} />{labels[1]} (màu phân khúc)</span></div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Giá bình quân theo phân khúc">
         <g className="grid">{[0, 0.25, 0.5, 0.75, 1].map((t) => <line key={t} x1={xs(max * t)} x2={xs(max * t)} y1={T} y2={H - 20} />)}</g>
         <g className="axis">{[0, 0.5, 1].map((t) => <text key={t} x={xs(max * t)} y={H - 6} textAnchor="middle">{price(max * t)}</text>)}</g>
         {items.map((r, i) => {
           const y = T + i * rowH;
-          const c = colors[r.segment] || "#8C95B3";
+          const c = colors[r.colorKey ?? r.segment] || "#8C95B3";
+          const lbl = r.label ?? r.segment;
           const bar = (v, yy, fill) => { const w = Math.max(0, xs(v || 0) - L); const rr = Math.min(4, w / 2); return <path d={`M${L},${yy} H${L + w - rr} Q${L + w},${yy} ${L + w},${yy + rr} V${yy + 14 - rr} Q${L + w},${yy + 14} ${L + w - rr},${yy + 14} H${L} Z`} fill={fill} />; };
           return (
-            <g key={r.segment} onMouseMove={(e) => show(e, <><b>{r.segment}</b><div className="t-sub">Trước lọc: {price(r.before.avgPrice)} USD/tấn ({n(r.before.count)} dòng)</div><div className="t-sub">Sau lọc: {price(r.after.avgPrice)} USD/tấn ({n(r.after.count)} dòng)</div></>)}>
+            <g key={lbl} onMouseMove={(e) => show(e, <><b>{lbl}</b><div className="t-sub">{labels[0]}: {price(r.before.avgPrice)} USD/tấn ({n(r.before.count)} dòng)</div><div className="t-sub">{labels[1]}: {price(r.after.avgPrice)} USD/tấn ({n(r.after.count)} dòng)</div></>)}>
               <rect x={0} y={y} width={W} height={rowH - 4} fill="transparent" />
-              <text x={L - 12} y={y + 20} textAnchor="end" style={{ fontSize: 12.5, fill: "var(--text)", fontWeight: 600 }}>{r.segment.length > 28 ? r.segment.slice(0, 27) + "…" : r.segment}</text>
+              <text x={L - 12} y={y + 20} textAnchor="end" style={{ fontSize: 12.5, fill: "var(--text)", fontWeight: 600 }}>{lbl.length > 28 ? lbl.slice(0, 27) + "…" : lbl}</text>
               {bar(r.before.avgPrice, y + 3, "#B8C0D8")}
               {bar(r.after.avgPrice, y + 21, c)}
               <text x={xs(r.after.avgPrice || 0) + 6} y={y + 32} style={{ fontSize: 11.5, fill: "var(--text-2)", fontWeight: 700 }}>{price(r.after.avgPrice)}</text>
@@ -197,4 +198,50 @@ export function useSegColors(state) {
     [UNCLASSIFIED, OUT_OF_SCOPE].forEach((s) => { const i = segs.indexOf(s); if (i >= 0) { segs.splice(i, 1); segs.push(s); } });
     return segmentColors(segs);
   }, [state]);
+}
+
+/** Phân bố độ lệch Đơn giá × Lượng so với Trị giá (bước 8): cột theo nhóm độ lệch (thang log), vạch ngưỡng của năm. */
+const DEV_LABELS = ["≤0,1%", "0,1–0,5%", "0,5–1%", "1–2%", "2–3%", "3–5%", "5–10%", "10–20%", "20–30%", "30–50%", "50–100%", "100%–10×", ">10×"];
+export function DevHistogram({ hist, bins, threshold, color = "#7B3FE4", bad = "#D9364C" }) {
+  const { ref, tip, show, hide } = useTip();
+  const counts = (hist || []).slice(1);
+  if (!counts.length) return null;
+  const W = 900, H = 230, L = 44, R = 12, T = 18, B = 40;
+  const max = niceMax(Math.max(1, ...counts));
+  const bw = (W - L - R) / counts.length;
+  const ys = (v) => T + (H - T - B) * (1 - v / max);
+  const lower = (k) => (k === 0 ? 0.0001 : bins[k - 1]);
+  const upper = (k) => (Number.isFinite(bins[k]) ? bins[k] : bins[k - 1] * 10);
+  // vị trí vạch ngưỡng (nội suy log trong nhóm chứa ngưỡng)
+  let tx = null;
+  if (threshold > 0) {
+    const k = bins.findIndex((e) => threshold <= e);
+    if (k >= 0) { const lo = lower(k), hi = upper(k); tx = L + bw * (k + Math.log(threshold / lo) / Math.log(hi / lo)); }
+  }
+  return (
+    <div className="chart" ref={ref} onMouseLeave={hide}>
+      <div className="legend"><span><i style={{ background: color }} />Trong ngưỡng</span><span><i style={{ background: bad }} />Vượt ngưỡng (Q3 loại)</span><span><i style={{ background: "none", borderTop: "2px dashed #0C1433", height: 0, width: 14, borderRadius: 0 }} />Ngưỡng của năm</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Phân bố độ lệch">
+        <g className="grid">{[0, 0.5, 1].map((t) => <line key={t} x1={L} x2={W - R} y1={ys(max * t)} y2={ys(max * t)} />)}</g>
+        <g className="axis">{[0, 0.5, 1].map((t) => <text key={t} x={L - 6} y={ys(max * t) + 4} textAnchor="end">{n(max * t)}</text>)}</g>
+        {counts.map((c, k) => {
+          const x = L + k * bw + 3, w = bw - 6, y = ys(c), h = Math.max(c > 0 ? 2 : 0, H - B - y);
+          const over = lower(k) >= threshold, mixed = !over && upper(k) > threshold;
+          const fill = over ? bad : mixed ? "#B48AE8" : color;
+          const r = Math.min(4, w / 2, h);
+          return (
+            <g key={k} onMouseMove={(e) => show(e, <><b>Lệch {DEV_LABELS[k]}</b><div className="t-sub">{n(c)} dòng{mixed ? " — nhóm chứa ngưỡng" : over ? " — vượt ngưỡng" : ""}</div></>)}>
+              <rect x={L + k * bw} y={T} width={bw} height={H - T - B} fill="transparent" />
+              {h > 0 && <path d={`M${x},${H - B} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${H - B} Z`} fill={fill} />}
+              {c > 0 && <text className="lbl" x={x + w / 2} y={y - 4} textAnchor="middle">{n(c)}</text>}
+              <text className="lbl" x={x + w / 2} y={H - B + 14} textAnchor="middle">{DEV_LABELS[k]}</text>
+            </g>
+          );
+        })}
+        <line className="baseline" x1={L} x2={W - R} y1={H - B} y2={H - B} />
+        {tx != null && <g><line x1={tx} x2={tx} y1={T - 6} y2={H - B} stroke="#0C1433" strokeWidth="2" strokeDasharray="5 4" /><text x={tx + 6} y={T + 4} style={{ fontSize: 12, fontWeight: 700, fill: "#0C1433" }}>Ngưỡng {pct(threshold, threshold < 0.1 ? 2 : 1)}</text></g>}
+      </svg>
+      {tip && <div className="tip" style={{ left: tip.x, top: tip.y }}>{tip.content}</div>}
+    </div>
+  );
 }

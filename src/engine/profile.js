@@ -2,27 +2,29 @@
    HỒ SƠ SẢN PHẨM — cấu hình riêng cho từng sản phẩm / dự án nghiên cứu
    Một hồ sơ gồm:
      · Thông tin: tên, sản phẩm, mã HS, ý đồ phân khúc, người phụ trách
-     · Bộ phân khúc: tên phân khúc + từ khóa + từ khóa loại trừ riêng, danh sách LOẠI TRỪ (ngoài phạm vi)
-     · Thiết lập logic: hệ số đơn vị, khoảng giá hợp lý, cách xác định phân khúc, quy tắc ngoại lai…
+     · Sản phẩm mục tiêu: tên + từ khóa nhận diện (bước 4) + từ khóa loại trừ riêng (Q2, bước 9); thứ tự ưu tiên nguồn
+     · Bộ phân khúc: tên phân khúc + từ khóa + từ khóa loại trừ riêng
+     · Thiết lập logic: hệ số đơn vị, hệ số khoảng giá k, ngưỡng lệch, cách xác định phân khúc, IQR…
      · (tùy chọn) Từ điển DN và Industry Master đã nghiên cứu
    Hồ sơ là file JSON thuần — lưu trong thư viện chung (thư mục profiles/ của dự án, tự cập nhật khi deploy),
    lưu trên trình duyệt của từng người, hoặc chia sẻ qua file.
    ═══════════════════════════════════════════════════════════════ */
-import { DEFAULT_SETTINGS, NON_PROFILE_SETTINGS } from "./constants.js";
+import { DEFAULT_SETTINGS, NON_PROFILE_SETTINGS, LEGACY_SETTINGS } from "./constants.js";
 import { normText } from "./text.js";
 import { buildKeywordSet } from "./steps/keywords.js";
+import { normalizeTargets, normalizeKeywordList } from "./steps/targets.js";
 
 export const PROFILE_FORMAT = "chemseg-profile";
-export const PROFILE_VERSION = 1;
+export const PROFILE_VERSION = 3; // 2: sản phẩm mục tiêu & lọc Full → Clean (Q1–Q4) · 3: nhận diện sản phẩm tách thành bước 4 (Q0), loại trừ riêng từng sản phẩm, hệ số khoảng giá k
 
 const ENUMS = {
   rankingMetric: ["value", "volume"], industryApplyScope: ["all", "top"], keywordMatchMode: ["word", "substring"],
   keywordFields: ["desc", "desc_hs"], segmentBasis: ["keyword_first", "industry_first", "keyword_only", "industry_only"],
-  outlierRule: ["AND", "IQR", "OR"], nameCase: ["title", "upper", "original"],
+  nameCase: ["title", "upper", "original"], valueToleranceMode: ["auto", "manual"],
 };
 const RANGES = {
   valueTolerance: [0.01, 5], fuzzyThreshold: [0.8, 0.99], topThreshold: [0.05, 1], iqrMinN: [3, 1000],
-  iqrMultiplier: [0.5, 10], priceBandMin: [0, 1e9], priceBandMax: [0, 1e9],
+  iqrMultiplier: [0.5, 10], priceBandFactor: [2, 31],
 };
 
 export function slugify(s) {
@@ -34,6 +36,7 @@ function cleanSettings(raw, warnings) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [k, v] of Object.entries(raw)) {
+    if (LEGACY_SETTINGS.has(k)) continue;
     if (!Object.hasOwn(DEFAULT_SETTINGS, k)) { warnings.push(`Bỏ qua thiết lập không xác định: ${k}`); continue; }
     if (NON_PROFILE_SETTINGS.has(k)) continue;
     const def = DEFAULT_SETTINGS[k];
@@ -57,11 +60,9 @@ function cleanSettings(raw, warnings) {
       out[k] = f; continue;
     }
     if (k === "customPlaceholders") { out[k] = Array.isArray(v) ? v.map((x) => String(x)).filter(Boolean) : []; continue; }
+    if (k === "targetProducts") { out[k] = normalizeTargets(v); continue; }
+    if (k === "sourcePriority" || k === "q4IgnoreColumns") { out[k] = Array.isArray(v) ? [...new Set(v.map((x) => String(x ?? "").trim()).filter(Boolean))] : []; continue; }
     if (typeof def === "string") { out[k] = String(v ?? ""); continue; }
-  }
-  if (out.priceBandMin > 0 && out.priceBandMax > 0 && out.priceBandMin >= out.priceBandMax) {
-    warnings.push("Khoảng giá: giá tối thiểu phải nhỏ hơn giá tối đa — bỏ khoảng giá thủ công.");
-    delete out.priceBandMin; delete out.priceBandMax;
   }
   return out;
 }
@@ -90,10 +91,39 @@ export function normalizeProfile(raw, { origin = "file" } = {}) {
     throw new Error(`Không phải tệp hồ sơ ChemSeg (thiếu "format": "${PROFILE_FORMAT}").`);
   }
   if (p.formatVersion && p.formatVersion > PROFILE_VERSION) warnings.push(`Hồ sơ tạo bởi phiên bản mới hơn (định dạng ${p.formatVersion}) — một số tùy chọn có thể bị bỏ qua.`);
+  if ((p.formatVersion || 1) < 2 && p.settings && p.settings.valueTolerance !== undefined) {
+    p = { ...p, settings: { ...p.settings } };
+    if (Number(p.settings.valueTolerance) === 0.3) {
+      // hồ sơ cũ lưu sẵn ngưỡng mặc định cũ 30% ⇒ dùng ngưỡng tự động theo phân bố độ lệch (quy tắc Q3)
+      delete p.settings.valueTolerance;
+      warnings.push("Hồ sơ cũ dùng ngưỡng lệch mặc định 30% — đã chuyển sang ngưỡng tự động theo phân bố độ lệch của từng năm (quy tắc Q3).");
+    } else if (!p.settings.valueToleranceMode) p.settings.valueToleranceMode = "manual"; // người dùng đã chủ động chọn một ngưỡng cố định
+  }
   const name = String(p.name ?? "").trim();
   if (!name) throw new Error("Hồ sơ thiếu tên (trường \"name\").");
   if (p.segments !== undefined && !Array.isArray(p.segments)) throw new Error("\"segments\" phải là danh sách.");
   const kw = buildKeywordSet({ segments: p.segments || [], exclusions: p.exclusions || [] }, name);
+  const rawSettings = p.settings && typeof p.settings === "object" ? p.settings : {};
+  const settings = cleanSettings(rawSettings, warnings);
+  // Định dạng 3 không còn danh sách loại trừ chung: từ khóa loại trừ chung (targetExclusions của định dạng 2) và cột LOẠI TRỪ
+  // của bộ phân khúc (kiểu cũ) ⇒ gán cùng danh sách cho MỌI sản phẩm mục tiêu (giữ đúng ý nghĩa "áp cho mọi sản phẩm").
+  const globalEx = normalizeKeywordList([...normalizeKeywordList(rawSettings.targetExclusions), ...kw.exclusions]);
+  if (globalEx.length) {
+    const prods = settings.targetProducts || [];
+    if (prods.length) {
+      settings.targetProducts = prods.map((x) => ({ ...x, exclude: normalizeKeywordList([...x.exclude, ...globalEx]) }));
+      warnings.push(`Đã gán ${globalEx.length} từ khóa loại trừ chung cho từ khóa loại trừ riêng của cả ${prods.length} sản phẩm mục tiêu (Q2, bước 9).`);
+    } else warnings.push(`Bỏ ${globalEx.length} từ khóa loại trừ chung: hồ sơ chưa khai sản phẩm mục tiêu nên không có sản phẩm để gắn (Q2 chỉ áp dụng khi đã khai sản phẩm).`);
+  }
+  if (Number(rawSettings.priceBandMin) > 0 || Number(rawSettings.priceBandMax) > 0) {
+    warnings.push("Bỏ khoảng giá hợp lý thủ công (giá tối thiểu/tối đa): khoảng giá nay tính riêng từng sản phẩm = giá tham chiếu ÷ k đến × k trên dữ liệu Clean (bước 9).");
+  }
+  if ((p.formatVersion || 1) < 3) {
+    if (settings.priceBandFactor === undefined) settings.priceBandFactor = DEFAULT_SETTINGS.priceBandFactor;
+    if ((settings.targetProducts || []).length || globalEx.length) {
+      warnings.push("Hồ sơ định dạng cũ: nhận diện sản phẩm nay là bước 4 riêng (Q0), Q2 chỉ còn xét từ khóa loại trừ riêng của từng sản phẩm, giá tham chiếu và cờ giá/tấn phi lý tính trên Clean theo từng sản phẩm — kết quả Q2 và cờ giá phi lý có thể khác bản trước.");
+    }
+  }
   const asList = (v) => (Array.isArray(v) ? v : typeof v === "string" && v.trim() ? v.split(/[,;\n]+/) : []).map((x) => String(x).trim()).filter(Boolean);
   const overrides = (Array.isArray(p.overrides) ? p.overrides : []).filter((o) => o && o.raw && o.name)
     .map((o) => ({ raw: String(o.raw), name: String(o.name), country: o.country ? String(o.country) : "", type: o.type ? String(o.type) : "" }));
@@ -110,9 +140,9 @@ export function normalizeProfile(raw, { origin = "file" } = {}) {
     intent: String(p.intent ?? "").trim(),
     author: String(p.author ?? "").trim(),
     updatedAt: p.updatedAt ? String(p.updatedAt).slice(0, 10) : "",
-    settings: cleanSettings(p.settings, warnings),
+    settings,
     segments: kw.segments,
-    exclusions: kw.exclusions,
+    exclusions: [],
     overrides,
     industry,
     _origin: origin,
@@ -126,7 +156,8 @@ export function profileSummary(p) {
   return {
     segments: p.segments.length,
     keywords: p.segments.reduce((a, s) => a + s.include.length, 0),
-    exclusions: p.exclusions.length,
+    targets: (p.settings?.targetProducts || []).length,
+    exclusions: (p.settings?.targetProducts || []).reduce((a, x) => a + (x.exclude || []).length, 0),
     overrides: p.overrides.length,
     industry: p.industry.length,
     customSettings: Object.keys(p.settings || {}).filter((k) => k !== "projectName" && JSON.stringify(p.settings[k]) !== JSON.stringify(DEFAULT_SETTINGS[k])).length,

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Trash2, CheckCircle2, Download, FolderOpen, Plus, Wand2, Save, AlertTriangle, Package, Settings2 } from "lucide-react";
 import { useApp } from "../ui/store.jsx";
-import { Card, Kpi, Btn, Pill, Callout, Field, Toggle, Seg, DropZone, Table, StepHero, RunBar, Empty, Bar } from "../ui/components.jsx";
+import { Card, Kpi, Btn, Pill, Callout, Field, Toggle, Seg, DropZone, Table, StepHero, RunBar, Empty, Bar, RadioCards } from "../ui/components.jsx";
+import { DevHistogram } from "../ui/charts.jsx";
 import { n, pct, usd, price } from "../ui/format.js";
-import { PHASES } from "../engine/constants.js";
+import { PHASES, TOL_HOW } from "../engine/constants.js";
 import { UNIT_KIND } from "../engine/dict/units.js";
 import { profileLine } from "../ui/ProfileManager.jsx";
 
@@ -100,16 +101,16 @@ export function UploadStep() {
               <span className="muted small">Dữ liệu chỉ xử lý trong trình duyệt của bạn — không gửi lên máy chủ.</span>
             </div>
           </Card>
-          <Card title="Quy trình 15 bước — 5 giai đoạn" sub="Mỗi bước chỉ mở khi bước trước đã xong; chạy lại một bước sẽ tự làm mới các bước sau.">
+          <Card title="Quy trình 17 bước — 5 giai đoạn" sub="Mỗi bước chỉ mở khi bước trước đã xong; chạy lại một bước sẽ tự làm mới các bước sau.">
             <div className="flow">
               {PHASES.map((p, i) => (
                 <div key={p.id} className="flow-item">
                   <span className="flow-badge" style={{ background: `linear-gradient(150deg, var(--phase-${p.id}), var(--phase-${p.id}-d))` }}>{p.id}</span>
-                  <div><b>{p.label}</b><span>{["Bước 1–3: Tải dữ liệu · Ánh xạ cột · Kiểm tra chất lượng", "Bước 4–7: Chuẩn hóa doanh nghiệp · Bổ sung số liệu · Quy đổi về tấn · Đối chiếu giá trị", "Bước 8–9: Xếp hạng Top 80% · Gán ngành", "Bước 10–13: Bộ từ khóa · Phân loại · Lọc giá trị ngoại lai IQR · Chỉ số phân khúc", "Bước 14–15: Báo cáo kiểm toán, dữ liệu chi tiết · Rà soát dữ liệu sau xử lý"][i]}</span></div>
+                  <div><b>{p.label}</b><span>{["Bước 1–4: Tải dữ liệu · Ánh xạ cột · Kiểm tra chất lượng · Nhận diện sản phẩm", "Bước 5–9: Chuẩn hóa doanh nghiệp · Bổ sung số liệu · Quy đổi về tấn · Đối chiếu giá trị · Lọc Full → Clean & kiểm tra giá/tấn", "Bước 10–11: Xếp hạng Top 80% · Gán ngành", "Bước 12–15: Bộ từ khóa · Phân loại · Lọc giá trị ngoại lai IQR · Chỉ số phân khúc", "Bước 16–17: Báo cáo kiểm toán, dữ liệu chi tiết Full & Clean · Rà soát dữ liệu sau xử lý"][i]}</span></div>
                 </div>
               ))}
             </div>
-            <Callout kind="info" title="Mẹo:">Mọi điều chỉnh (phân khúc, từ khóa, hệ số đơn vị, khoảng giá, quy tắc lọc, từ điển doanh nghiệp…) có thể lưu vào <b>Hồ sơ sản phẩm</b> để lần sau — hoặc đồng nghiệp — dùng lại ngay, không phải thiết lập lại.</Callout>
+            <Callout kind="info" title="Mẹo:">Mọi điều chỉnh (sản phẩm mục tiêu, thứ tự nguồn, phân khúc, từ khóa, hệ số đơn vị, hệ số khoảng giá, từ điển doanh nghiệp…) có thể lưu vào <b>Hồ sơ sản phẩm</b> để lần sau — hoặc đồng nghiệp — dùng lại ngay, không phải thiết lập lại.</Callout>
           </Card>
         </div>
       ) : (
@@ -283,7 +284,7 @@ export function QualityStep() {
             ]} rows={years.flatMap((yr) => Object.entries(R.years[yr].num).map(([f, v]) => ({ __key: yr + f, y: yr, f: NUM_LABEL[f], total: R.years[yr].rows, ...v })))} />
           </Card>
           <div className="grid-2">
-            <Card title="Đơn vị tính xuất hiện" sub="Kiểm tra trước khi quy đổi ở bước 6.">
+            <Card title="Đơn vị tính xuất hiện" sub="Kiểm tra trước khi quy đổi ở bước 7.">
               <Table maxHeight={360} columns={[
                 { key: "unit", label: "Đơn vị" }, { key: "examples", label: "Ví dụ gốc", className: "clip" },
                 { key: "count", label: "Số dòng", num: true, render: (r) => n(r.count) },
@@ -309,7 +310,7 @@ export function QualityStep() {
   );
 }
 
-/* ═════════ BƯỚC 5 — BỔ SUNG SỐ LIỆU ═════════ */
+/* ═════════ BƯỚC 6 — BỔ SUNG SỐ LIỆU ═════════ */
 export function BackfillStep() {
   const { state } = useApp();
   const R = state?.results?.backfill;
@@ -349,41 +350,65 @@ export function BackfillStep() {
   );
 }
 
-/* ═════════ BƯỚC 7 — ĐỐI CHIẾU GIÁ TRỊ (sau làm sạch) ═════════ */
+/* ═════════ BƯỚC 8 — ĐỐI CHIẾU GIÁ TRỊ (sau làm sạch) ═════════ */
+const pc2 = (v) => (typeof v === "number" && Number.isFinite(v) ? pct(v, v < 0.1 ? 2 : 1) : "—");
+const HOW_SHORT = { [TOL_HOW.GAP]: "Khoảng trống", [TOL_HOW.FENCE]: "Rào IQR", [TOL_HOW.FLOOR]: "Tối thiểu 1%", [TOL_HOW.CAP]: "Tối đa 50%", [TOL_HOW.POOLED]: "Chung mọi năm", [TOL_HOW.MANUAL]: "Cố định", [TOL_HOW.FALLBACK]: "Cố định (ít dữ liệu)" };
 export function ValidateStep() {
-  const { state, run } = useApp();
+  const { state, run, yLabel } = useApp();
   const R = state?.results?.validate;
   const S = state?.settings || {};
-  const tol = S.valueTolerance ?? 0.3;
+  const mode = S.valueToleranceMode || "auto";
+  const tol = S.valueTolerance ?? 0.05;
   const years = state?.years?.map((y) => y.year) || [];
+  const [year, setYear] = useState(years[0]);
+  useEffect(() => { if (!years.includes(year)) setYear(years[0]); }, [years.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const upd = (partial) => run("Cập nhật thiết lập", "updateSettings", { partial });
-  const xs = R?.crossSource;
+  const TH = R?.thresholds || {};
   return (
     <>
       <StepHero id="validate" />
-      <Callout kind="info" title="Đối chiếu trên số liệu đã làm sạch.">Bước này chạy sau khi đã chuẩn hóa tên doanh nghiệp (bước 4), bổ sung số liệu (bước 5) và quy đổi về tấn (bước 6) ⇒ so được đơn giá gốc với đơn giá USD/tấn, và nhận ra giao dịch trùng giữa các nguồn kể cả khi hai nguồn ghi tên hoặc đơn vị khác nhau.</Callout>
-      <Card title="Thiết lập">
-        <div style={{ display: "grid", gap: 16 }}>
-          <Field label="Ngưỡng lệch cho phép" hint="Dòng có |Đơn giá × Lượng − Trị giá| / Trị giá lớn hơn ngưỡng sẽ bị đánh dấu. Bản cũ dùng 30%.">
-            <Seg value={tol} onChange={(v) => upd({ valueTolerance: v })} options={[0.05, 0.1, 0.2, 0.3, 0.5].map((v) => ({ value: v, label: Math.round(v * 100) + "%" }))} />
-          </Field>
-          <Toggle checked={S.detectCrossSource} onChange={(v) => upd({ detectCrossSource: v })} color="var(--phase-B)" label="Phát hiện giao dịch trùng giữa các nguồn dữ liệu" />
-        </div>
+      <Callout kind="info" title="Đối chiếu trên số liệu đã làm sạch.">Bước này chạy sau khi đã chuẩn hóa tên doanh nghiệp (bước 5), bổ sung số liệu (bước 6) và quy đổi về tấn (bước 7) ⇒ so được đơn giá gốc với đơn giá USD/tấn. Dòng lệch vượt ngưỡng sẽ bị loại ở bước 9 theo quy tắc <b>Q3</b>.</Callout>
+      <Card title="Ngưỡng lệch cho phép (dùng cho Q3 ở bước 9)">
+        <RadioCards color="var(--phase-B)" value={mode} onChange={(v) => upd({ valueToleranceMode: v })} options={[
+          { value: "auto", label: "Tự động theo phân bố độ lệch của từng năm", desc: "Ngưỡng tính từ chính dữ liệu: năm lệch nhiều thì ngưỡng cao, năm khớp tốt thì ngưỡng thấp.", badge: <Pill tone="ok">khuyến nghị</Pill> },
+          { value: "manual", label: "Cố định một ngưỡng cho mọi năm", desc: "Dùng khi nhóm đã thống nhất một mức lệch chấp nhận được." },
+        ]} />
+        {mode === "manual" ? (
+          <div className="mt12"><Field label="Ngưỡng cố định"><Seg value={tol} onChange={(v) => upd({ valueTolerance: v })} options={[0.02, 0.05, 0.1, 0.2, 0.3].map((v) => ({ value: v, label: Math.round(v * 100) + "%" }))} /></Field></div>
+        ) : (
+          <ol className="small mt12" style={{ paddingLeft: 18, lineHeight: 1.8 }}>
+            <li>Tính độ lệch |Đơn giá × Lượng − Trị giá| / Trị giá của mọi dòng đủ ba giá trị gốc trong năm. <b>Chỉ dòng đã nhận diện được sản phẩm (bước 4)</b> dùng để ước lượng ngưỡng — dòng Q0 không làm lệch ngưỡng (vẫn được đối chiếu để sheet Full đầy đủ).</li>
+            <li>Dòng lệch từ 50% trở lên (Đơn giá × Lượng gấp rưỡi hoặc chưa bằng nửa Trị giá — sai tiền tệ, sai đơn vị) chắc chắn là lỗi ⇒ không dùng để đo mức lệch thông thường.</li>
+            <li><b>Mức lệch thông thường</b> của năm = Q1, trung vị, Q3 của các dòng có lệch. Ngưỡng sơ bộ = <b>Q3 + 1,5 × IQR</b> (cách tính như IQR ở bước 14) — không dùng trung bình vì một dòng sai tiền tệ cũng đủ kéo trung bình lên hàng nghìn %.</li>
+            <li>Không cắt ngang một cụm dòng: dời ngưỡng lên <b>khoảng trống tự nhiên</b> đầu tiên (hai dòng liền nhau cách ≥ 15%) và đặt ngay trên cụm lệch thông thường. Giữ trong 1% – 50%.</li>
+            <li>Năm có dưới 20 dòng có lệch ⇒ dùng ngưỡng tính chung mọi năm; vẫn không đủ ⇒ dùng ngưỡng cố định {Math.round(tol * 100)}%.</li>
+          </ol>
+        )}
       </Card>
-      <RunBar id="validate" label="Chạy đối chiếu" note={`Ngưỡng hiện tại: ${Math.round(tol * 100)}%`} />
+      <RunBar id="validate" label="Chạy đối chiếu" note={mode === "manual" ? `Ngưỡng cố định: ${Math.round(tol * 100)}%` : "Ngưỡng tự tính cho từng năm."} />
       {R && (
         <>
-          <Card title="Kết quả theo năm" sub="Phân bố độ lệch giúp đánh giá ngưỡng có phù hợp không.">
+          <Card title="Ngưỡng lệch & kết quả theo năm" sub={R.mode === "manual" ? "Ngưỡng cố định cho mọi năm." : "Mỗi năm một ngưỡng, ước lượng trên các dòng đã nhận diện được sản phẩm. Hợp lệ / Vượt / Thiếu / Bổ sung đếm trên mọi dòng."}>
             <Table columns={[
-              { key: "y", label: "Năm" },
+              { key: "y", label: "Năm", render: (r) => <b style={{ whiteSpace: "nowrap" }}>{yLabel(r.y)}</b> },
+              { key: "n", label: "Dòng ước lượng", num: true, render: (r) => n(r.t.n) },
+              { key: "q0", label: "Dòng Q0 (không dùng)", num: true, render: (r) => n(r.q0Checked ?? 0) },
+              { key: "z", label: "Lệch = 0", num: true, render: (r) => (r.t.nZero == null ? "—" : n(r.t.nZero)) },
+              { key: "med", label: "Trung vị", num: true, render: (r) => pc2(r.t.median) },
+              { key: "q", label: "Q1 – Q3", num: true, render: (r) => (r.t.q1 == null ? "—" : `${pc2(r.t.q1)} – ${pc2(r.t.q3)}`) },
+              { key: "f", label: "Rào IQR", num: true, render: (r) => pc2(r.t.fence) },
+              { key: "g", label: "Khoảng trống", num: true, render: (r) => (r.t.gapLo == null ? "—" : `${pc2(r.t.gapLo)} → ${r.t.gapHi >= 0.5 ? "≥ 50%" : pc2(r.t.gapHi)}`) },
+              { key: "thr", label: "Ngưỡng", num: true, render: (r) => <b style={{ color: "var(--phase-B)" }}>{pc2(r.t.threshold)}</b> },
+              { key: "how", label: "Cách xác định", className: "small", render: (r) => <span title={r.t.how}><Pill tone={r.t.how === TOL_HOW.GAP ? "violet" : "mute"}>{HOW_SHORT[r.t.how] || r.t.how}</Pill></span> },
               { key: "ok", label: "Hợp lệ", num: true, render: (r) => <span style={{ color: "var(--ok-d)", fontWeight: 700 }}>{n(r.ok)}</span> },
-              { key: "bad", label: "Lệch vượt ngưỡng", num: true, render: (r) => <span style={{ color: "var(--bad-d)", fontWeight: 700 }}>{n(r.bad)}</span> },
-              { key: "missing", label: "Thiếu dữ liệu", num: true, render: (r) => n(r.missing) }, { key: "backfilled", label: "Đã bổ sung", num: true, render: (r) => n(r.backfilled) },
-              { key: "b1", label: "Lệch ≤1%", num: true, render: (r) => n(r.b1) }, { key: "b10", label: "1–10%", num: true, render: (r) => n(r.b10) },
-              { key: "b30", label: "10–30%", num: true, render: (r) => n(r.b30) }, { key: "b100", label: "30–100%", num: true, render: (r) => n(r.b100) }, { key: "bInf", label: ">100%", num: true, render: (r) => n(r.bInf) },
-            ]} rows={years.map((yr) => ({ y: yr, ...R.years[yr] }))} />
+              { key: "bad", label: "Vượt", num: true, render: (r) => <span style={{ color: "var(--bad-d)", fontWeight: 700 }}>{n(r.bad)}</span> },
+              { key: "missing", label: "Thiếu", num: true, render: (r) => n(r.missing) }, { key: "backfilled", label: "Bổ sung", num: true, render: (r) => n(r.backfilled) },
+            ]} rowClass={(r) => (r.y === year ? "sel" : "")} rows={years.map((yr) => ({ y: yr, __key: yr, t: TH[yr] || {}, ...R.years[yr] }))} />
           </Card>
-          <Card title="Các dòng lệch lớn nhất" sub="So Đơn giá gốc quy đổi về USD/tấn với Đơn giá (USD/tấn) = Trị giá / Lượng (tấn): chênh nhiều lần thường do đơn giá ghi theo đơn vị hoặc tiền tệ khác.">
+          <Card title={`Phân bố độ lệch — ${yLabel(year)}`} sub={`Chỉ dòng đã nhận diện được sản phẩm — đúng tập dùng ước lượng ngưỡng. Khớp tuyệt đối (lệch = 0): ${n(R.years[year]?.hist?.[0] ?? 0)} dòng (không vẽ). Cột màu đỏ bị loại ở bước 9 theo Q3.`} tools={<Seg value={year} onChange={setYear} options={years.map((y) => ({ value: y, label: y }))} />}>
+            {R.years[year] && <DevHistogram hist={R.years[year].hist} bins={R.bins} threshold={TH[year]?.threshold} />}
+          </Card>
+          <Card title="Các dòng lệch lớn nhất" sub="So Đơn giá gốc quy đổi về USD/tấn với Đơn giá (USD/tấn) = Trị giá / Lượng (tấn): chênh nhiều lần thường do đơn giá ghi theo đơn vị hoặc tiền tệ khác (tỷ số khoảng 7 ⇒ nghi nhân dân tệ).">
             <Table maxHeight={380} columns={[
               { key: "year", label: "Năm" }, { key: "row", label: "Dòng", num: true },
               { key: "unitPrice", label: "Đơn giá", num: true, render: (r) => n(r.unitPrice, 4) }, { key: "quantity", label: "Lượng", num: true, render: (r) => n(r.quantity, 2) },
@@ -394,49 +419,43 @@ export function ValidateStep() {
               { key: "desc", label: "Mô tả", className: "clip", render: (r) => String(r.desc ?? "") },
             ]} rows={R.samples} />
           </Card>
-          <Card title="Giao dịch trùng giữa các nguồn" sub="Cùng năm · cùng doanh nghiệp mua hoặc bán (mã nhóm, bước 4) · cùng Lượng (tấn) · cùng Trị giá (±1 USD) · ngày lệch ≤ 10 ngày · khác Nguồn dữ liệu.">
-            {!xs?.enabled ? <Empty title="Đang tắt tính năng" /> : !xs.mapped ? <Callout kind="info">Chưa ánh xạ cột <b>Nguồn dữ liệu</b> ở bước 2 nên không kiểm tra được.</Callout> : (
-              <>
-                <div className="kpis mb12"><Kpi label="Dòng nghi trùng" value={n(xs.rows)} color="var(--phase-B)" /><Kpi label="Trị giá nghi trùng" value={usd(xs.value)} color="var(--phase-B)" sub={S.excludeCrossSourceDup ? "sẽ loại khỏi xếp hạng & chỉ số" : "vẫn được tính (đã tắt loại ở bước 8)"} /></div>
-                <Table maxHeight={220} columns={[{ key: "pair", label: "Nguồn bị đánh dấu ↔ nguồn được giữ", className: "clip" }, { key: "rows", label: "Dòng", num: true, render: (r) => n(r.rows) }, { key: "value", label: "Trị giá", num: true, render: (r) => usd(r.value) }]} rows={xs.bySource.slice(0, 20)} />
-              </>
-            )}
-          </Card>
         </>
       )}
     </>
   );
 }
 
-/* ═════════ BƯỚC 6 — QUY ĐỔI ĐƠN VỊ ═════════ */
-/** Khoảng giá hợp lý theo đặc thù sản phẩm (lưu trong hồ sơ). */
-function PriceBand({ S, run }) {
-  const [lo, setLo] = useState(S.priceBandMin || "");
-  const [hi, setHi] = useState(S.priceBandMax || "");
-  useEffect(() => { setLo(S.priceBandMin || ""); setHi(S.priceBandMax || ""); }, [S.priceBandMin, S.priceBandMax]);
-  const nLo = Number(String(lo).replace(/[^\d.]/g, "")) || 0, nHi = Number(String(hi).replace(/[^\d.]/g, "")) || 0;
-  const bad = nLo > 0 && nHi > 0 && nLo >= nHi;
-  const dirty = nLo !== (S.priceBandMin || 0) || nHi !== (S.priceBandMax || 0);
-  return (
-    <div className="mt12" style={{ borderTop: "1px dashed var(--border)", paddingTop: 12 }}>
-      <div className="label" style={{ marginBottom: 6 }}>Khoảng giá hợp lý của sản phẩm (USD/tấn) — tùy chọn</div>
-      <div className="row">
-        <input className="input" style={{ width: 150 }} inputMode="decimal" placeholder="Tối thiểu" value={lo} onChange={(e) => setLo(e.target.value)} />
-        <span className="muted">–</span>
-        <input className="input" style={{ width: 150 }} inputMode="decimal" placeholder="Tối đa" value={hi} onChange={(e) => setHi(e.target.value)} />
-        <Btn size="sm" kind="soft" disabled={!dirty || bad} onClick={() => run("Cập nhật khoảng giá", "updateSettings", { partial: { priceBandMin: nLo, priceBandMax: nHi } })}>Áp dụng</Btn>
-        {(S.priceBandMin > 0 || S.priceBandMax > 0) && <Btn size="sm" kind="ghost" onClick={() => run("Cập nhật khoảng giá", "updateSettings", { partial: { priceBandMin: 0, priceBandMax: 0 } })}>Về tự động</Btn>}
-      </div>
-      <div className="hint mt8">{bad ? <span style={{ color: "var(--bad)" }}>Giá tối thiểu phải nhỏ hơn giá tối đa.</span> : "Dùng khi biết rõ mặt bằng giá của sản phẩm (ví dụ: phân bón 80–2.000, hóa chất tinh khiết có thể tới hàng chục nghìn USD/t). Để trống = tự động. Giá trị này được lưu trong hồ sơ sản phẩm."}</div>
-    </div>
-  );
-}
-
+/* ═════════ BƯỚC 7 — QUY ĐỔI ĐƠN VỊ ═════════ */
 const FACTOR_OPTIONS = [
   { v: "__dict", l: "Theo từ điển" }, { v: "1", l: "Tấn (×1)" }, { v: "0.001", l: "Kilogram (×0,001)" }, { v: "0.000001", l: "Gram (×0,000001)" },
   { v: "0.00045359237", l: "Pound (×0,000454)" }, { v: "0.90718474", l: "Short ton (×0,907)" }, { v: "1.0160469088", l: "Long ton (×1,016)" },
   { v: "0.1", l: "Tạ 100 kg (×0,1)" }, { v: "0.05", l: "Bao 50 kg (×0,05)" }, { v: "0.025", l: "Bao 25 kg (×0,025)" }, { v: "__none", l: "Không quy đổi" }, { v: "__custom", l: "Tùy chỉnh…" },
 ];
+/** Đơn vị cần quyết định: giá USD/tấn mà từng lựa chọn hệ số tạo ra, đặt cạnh mốc so sánh (chỉ để hiển thị, không ảnh hưởng tính toán). */
+const SHORT_F = { 1: "Tấn", 0.001: "Kg", 0.000001: "Gram", 0.00045359237: "Pound", 0.90718474: "Short t", 1.0160469088: "Long t", 0.1: "Tạ", 0.05: "Bao 50kg", 0.025: "Bao 25kg" };
+function FactorPriceCheck({ R }) {
+  const rows = (R.units || []).filter((t) => t.decide && t.priceCheck?.length).flatMap((t) => t.priceCheck.map((c, k) => ({ ...c, unit: t.unit, applied: t.appliedFactor, __key: t.unit + "§" + k })));
+  const choices = R.factorChoices || [];
+  return (
+    <Card title="Giá USD/tấn theo từng lựa chọn hệ số — đơn vị cần quyết định" sub="Trung vị có trọng số trị giá của giá USD/tấn mà mỗi lựa chọn tạo ra cho các dòng mang đơn vị đó, đặt cạnh mốc so sánh: trung vị của các dòng cùng sản phẩm, đã nhận diện được, có đơn vị khối lượng rõ ràng (gộp mọi năm). Chỉ để tham khảo — không ảnh hưởng tính toán.">
+      {!rows.length ? <Empty icon={CheckCircle2} title="Không có đơn vị mơ hồ / chưa có hệ số có trị giá và lượng" /> : (
+        <Table maxHeight={420} columns={[
+          { key: "unit", label: "Đơn vị", render: (r) => <b>{r.unit}</b> },
+          { key: "product", label: "Sản phẩm", render: (r) => r.product },
+          { key: "rows", label: "Dòng", num: true, render: (r) => n(r.rows) },
+          { key: "bench", label: "Mốc (USD/t)", num: true, render: (r) => (r.benchmark ? <b>{price(r.benchmark)}</b> : <span className="muted small">chưa có</span>) },
+          ...choices.map((c) => ({ key: "f" + c.f, label: SHORT_F[c.f] || c.label.replace(/ \(.*\)$/, ""), num: true, render: (r) => {
+            const o = r.options.find((x) => x.f === c.f);
+            const best = r.closest === c.f, cur = r.applied === c.f;
+            return <span style={{ fontWeight: best || cur ? 700 : 400, color: best ? "var(--ok-d)" : undefined }} title={best ? "Gần mốc so sánh nhất" : cur ? "Đang áp dụng" : ""}>{o?.price ? price(o.price) : "—"}{cur ? " ✓" : ""}</span>;
+          } })),
+        ]} rows={rows} />
+      )}
+      <div className="hint mt8">Chữ xanh đậm: lựa chọn cho giá gần mốc so sánh nhất · ✓: hệ số đang áp dụng. Dòng nhận diện nhiều sản phẩm và dòng Q0 không tính vào cột này.</div>
+    </Card>
+  );
+}
+
 export function UnitsStep() {
   const { state, run } = useApp();
   const R = state?.results?.units;
@@ -463,7 +482,7 @@ export function UnitsStep() {
   };
   const save = async () => {
     const r = await run("Lưu hệ số", "updateSettings", { partial: { unitFactors: draft } });
-    if (r) await run("Bước 6: Quy đổi đơn vị", "runStep", { id: "units" }, [], { success: "Đã quy đổi lại với hệ số mới" });
+    if (r) await run("Bước 7: Quy đổi đơn vị", "runStep", { id: "units" }, [], { success: "Đã quy đổi lại với hệ số mới" });
   };
   const applySuggestions = () => { const d = { ...draft }; R.units.forEach((t) => { if (t.suggestion && !Object.prototype.hasOwnProperty.call(d, t.unitKey)) d[t.unitKey] = t.suggestion.factor; }); setDraft(d); };
   const tot = R ? years.reduce((a, yr) => { const v = R.years[yr]; Object.keys(v).forEach((k) => (a[k] = (a[k] || 0) + v[k])); return a; }, {}) : null;
@@ -473,25 +492,17 @@ export function UnitsStep() {
     <>
       <StepHero id="units" />
       <Card title="Thiết lập">
-        <Toggle checked={S.inferPackageWeight} onChange={(v) => run("Cập nhật", "updateSettings", { partial: { inferPackageWeight: v } })} color="var(--phase-B)"
-          label="Suy luận khối lượng bao bì từ mô tả (ví dụ: BAG + “25 KG BAG” ⇒ 0,025 tấn/bao)" />
-        <div className="hint mt8">Chỉ áp dụng cho dòng có trị giá và khi giá ngụ ý hợp lý. Dòng suy luận được ghi rõ trong cột Trạng thái quy đổi.</div>
-        <div className="mt12"><Toggle checked={S.priceSanityCheck} onChange={(v) => run("Cập nhật", "updateSettings", { partial: { priceSanityCheck: v } })} color="var(--phase-B)"
-          label="Đánh dấu giá/tấn phi lý (nghi sai đơn vị) và loại khỏi IQR & chỉ số" /></div>
-        <div className="hint mt8">Mặc định tự tính: dưới 1/50 hoặc trên 2.000 lần giá tham chiếu. Ví dụ: lượng 500.000 ghi “TNE” nhưng thực chất là kg ⇒ giá chỉ ~0,1 USD/tấn.</div>
-        <PriceBand S={S} run={run} />
+        <div className="hint">Chỉ quy đổi khi đơn vị là <b>đơn vị khối lượng cụ thể</b> (theo từ điển hoặc hệ số bạn đặt). Không suy luận khối lượng từ mô tả: dòng đơn vị bao, chai, kiện… giữ nguyên lượng và đơn vị gốc.</div>
+        <Callout kind="info" title="Giá tham chiếu và cờ giá/tấn phi lý">được tính ở bước 9, trên dữ liệu Clean, riêng từng sản phẩm.</Callout>
       </Card>
       <RunBar id="units" label="Chạy quy đổi đơn vị" note="Chạy một lần để xem bảng đơn vị, chỉnh hệ số nếu cần rồi chạy lại." />
       {R && (
         <>
           <div className="kpis mb12">
             <Kpi label="Dòng quy đổi theo từ điển/người dùng" value={n(tot.converted)} color="var(--ok)" />
-            <Kpi label="Dòng suy luận từ mô tả" value={n(tot.inferred)} color="var(--phase-B)" />
             <Kpi label="Dòng có đơn giá USD/tấn" value={n(tot.priced)} color="var(--phase-B)" sub="dùng cho phân tích giá" />
             <Kpi label="Đơn vị mơ hồ / chưa có hệ số" value={n((tot.ambiguous || 0) + (tot.unknown || 0))} color="var(--warn)" sub="cần bạn quyết định" />
-            <Kpi label="Không phải khối lượng" value={n(tot.nonMass)} color="var(--text-3)" sub="bao, chai, kiện… không suy luận được" />
-            <Kpi label="Giá/tấn phi lý – nghi sai đơn vị" value={n(tot.insane)} color="var(--bad)" sub={R.sanity ? `ngoài ${price(R.sanity.low)} – ${Number.isFinite(R.sanity.high) ? price(R.sanity.high) : "∞"} USD/t · ${R.sanity.mode || "tự động"}` : "đang tắt kiểm tra"} />
-            <Kpi label="Giá tham chiếu" value={price(R.refPrice)} sub="USD/tấn — trung vị có trọng số trị giá" color="var(--text-3)" />
+            <Kpi label="Không phải khối lượng" value={n(tot.nonMass)} color="var(--text-3)" sub="bao, chai, kiện… giữ đơn vị gốc" />
           </div>
           <Card title="Bảng hệ số quy đổi" sub="Sắp xếp theo trị giá. Chọn hệ số cho đơn vị chưa có, rồi chọn Lưu & chạy lại."
             tools={<>{nSug > 0 && <Btn kind="soft" size="sm" icon={Wand2} onClick={applySuggestions}>Áp dụng {nSug} gợi ý</Btn>}<Btn kind="primary" size="sm" color="var(--phase-B)" icon={Save} disabled={!dirty} onClick={save}>Lưu & chạy lại</Btn></>}>
@@ -510,10 +521,10 @@ export function UnitsStep() {
                   {sel(t) === "__custom" && <input className="input" style={{ width: 90, padding: "6px 8px" }} value={custom[t.unitKey] ?? draft?.[t.unitKey] ?? ""} onChange={(e) => { setCustom({ ...custom, [t.unitKey]: e.target.value }); setDraft({ ...draft, [t.unitKey]: Number(e.target.value) || null }); }} />}
                 </div>
               ) },
-              { key: "sug", label: "Gợi ý theo giá", render: (t) => t.suggestion ? <span className="small"><b>×{t.suggestion.factor}</b> <span className="muted">≈ {price(t.suggestion.impliedPrice)} USD/t</span></span> : <span className="muted small">—</span> },
-              { key: "inferred", label: "Suy luận", num: true, render: (t) => (t.inferred ? n(t.inferred) : "—") },
+              { key: "sug", label: "Gợi ý theo giá", render: (t) => t.suggestion ? <span className="small" title={`So với mốc giá của ${t.suggestion.product}`}><b>×{String(t.suggestion.factor).replace(".", ",")}</b> <span className="muted">≈ {price(t.suggestion.impliedPrice)} USD/t</span></span> : <span className="muted small">—</span> },
             ]} rows={R.units} />
           </Card>
+          <FactorPriceCheck R={R} />
         </>
       )}
     </>
